@@ -32,7 +32,7 @@ window.DEUTSCH_DATA = {
     { article: 'die', word: 'Kartoffel', plural: 'die Kartoffeln', meaning: 'khoai tây', type: 'Danh từ', topic: 'Obst & Gemüse', einheit: 'Einheit 4', note: 'Món phổ biến ở Đức: Pommes / Kartoffelsalat' },
     { article: 'der', word: 'Kaffee', plural: 'die Kaffees', meaning: 'cà phê', type: 'Danh từ', topic: 'Essen & Trinken', einheit: 'Einheit 4', note: 'Đồ uống nóng: der Kaffee, der Tee' },
     { article: 'der', word: 'Tee', plural: 'die Tees', meaning: 'trà', type: 'Danh từ', topic: 'Essen & Trinken', einheit: 'Einheit 4', note: 'Cùng nhóm der với der Kaffee' },
-    { article: 'das', word: 'Wasser', plural: 'die Wasser', meaning: 'nước lọc', type: 'Danh từ', topic: 'Essen & Trinken', einheit: 'Einheit 4', note: 'Thường dùng ở số ít: ein Glas Wasser' },
+    { article: 'das', word: 'Wasser', plural: '-', meaning: 'nước lọc', type: 'Danh từ', topic: 'Essen & Trinken', einheit: 'Einheit 4', note: 'Danh từ không đếm được ở A1: ein Glas Wasser' },
     { article: 'die', word: 'Milch', plural: '-', meaning: 'sữa', type: 'Danh từ', topic: 'Essen & Trinken', einheit: 'Einheit 4', note: 'Danh từ không đếm được (chỉ có số ít)' },
     { article: 'das', word: 'Ei', plural: 'die Eier', meaning: 'quả trứng', type: 'Danh từ', topic: 'Essen & Trinken', einheit: 'Einheit 4', note: 'Số nhiều thêm -er: ein Ei, zwei Eier' },
     { article: 'der', word: 'Fisch', plural: 'die Fische', meaning: 'cá', type: 'Danh từ', topic: 'Essen & Trinken', einheit: 'Einheit 4', note: 'Ich esse gern Fisch.' },

@@ -23,7 +23,8 @@
     topics: [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
     vocab: [],
     grammar: [],
-    customVerbSets: []
+    customVerbSets: [],
+    tableScores: {}
   };
 
   let settings = {
@@ -237,7 +238,8 @@
           topics: Array.isArray(parsed.topics) && parsed.topics.length ? parsed.topics : [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
           vocab: Array.isArray(parsed.vocab) ? parsed.vocab.map(createVocabEntry) : [],
           grammar: Array.isArray(parsed.grammar) ? parsed.grammar : [],
-          customVerbSets: Array.isArray(parsed.customVerbSets) ? parsed.customVerbSets : []
+          customVerbSets: Array.isArray(parsed.customVerbSets) ? parsed.customVerbSets : [],
+          tableScores: parsed.tableScores && typeof parsed.tableScores === 'object' ? parsed.tableScores : {}
         };
       } else {
         // First visit: preload sample Das Leben A1 vocab & 6 core grammar structures
@@ -440,8 +442,38 @@
       if (!silent) showStatusMsg('syncStatusMsg', 'Cần nhập đủ GitHub Token và Gist ID.', 'err');
       return;
     }
-    if (!silent) showStatusMsg('syncStatusMsg', 'Đang đẩy dữ liệu lên Gist...', 'info');
+    if (!silent) showStatusMsg('syncStatusMsg', 'Đang kiểm tra phiên bản trên Gist...', 'info');
     try {
+      // Check remote Gist updatedAt before overwriting
+      const checkRes = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        headers: {
+          'Authorization': `token ${token}`,
+          'Accept': 'application/vnd.github+json'
+        }
+      });
+      if (checkRes.ok) {
+        const remoteGist = await checkRes.json();
+        const remoteFile = remoteGist.files?.[GIST_FILENAME] || Object.values(remoteGist.files || {})[0];
+        if (remoteFile?.content) {
+          try {
+            const remoteData = JSON.parse(remoteFile.content);
+            const remoteTime = Date.parse(remoteData?.updatedAt || '');
+            const localTime = Date.parse(appData?.updatedAt || '');
+            if (!Number.isNaN(remoteTime) && !Number.isNaN(localTime) && remoteTime > localTime) {
+              const ok = confirm('Dữ liệu trên GitHub Gist mới hơn trên máy này. Bạn có chắc muốn ghi đè không?');
+              if (!ok) {
+                if (!silent) showStatusMsg('syncStatusMsg', 'Đã hủy Push để tránh ghi đè dữ liệu mới hơn trên Gist.', 'info');
+                else toast('Đã hủy tự động đồng bộ vì Gist có dữ liệu mới hơn.', 'warn');
+                return;
+              }
+            }
+          } catch (_) {
+            // Ignore malformed remote JSON and proceed
+          }
+        }
+      }
+
+      if (!silent) showStatusMsg('syncStatusMsg', 'Đang đẩy dữ liệu lên Gist...', 'info');
       const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
         method: 'PATCH',
         headers: {
@@ -582,7 +614,8 @@
       topics: Array.isArray(imported.topics) && imported.topics.length ? imported.topics : [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
       vocab: Array.isArray(imported.vocab) ? imported.vocab.map(createVocabEntry) : [],
       grammar: Array.isArray(imported.grammar) ? imported.grammar : [],
-      customVerbSets: Array.isArray(imported.customVerbSets) ? imported.customVerbSets : []
+      customVerbSets: Array.isArray(imported.customVerbSets) ? imported.customVerbSets : [],
+      tableScores: imported.tableScores && typeof imported.tableScores === 'object' ? imported.tableScores : {}
     };
     saveData(false);
     renderAll();
@@ -968,14 +1001,14 @@ Trả về JSON duy nhất với các khóa:
         <div class="quiz-prompt">${escapeHtml(promptText)}</div>
         ${isDeVi ? `<button type="button" class="btn btn-ghost btn-xs" id="quizSpeakBtn">🔊 Nghe phát âm</button>` : ''}
         <div class="quiz-options">
-          ${options.map((opt) => `
-            <button type="button" class="quiz-opt" data-opt-id="${opt.id}">
-              ${escapeHtml(isDeVi ? opt.meaning : fullGerman(opt))}
+          ${options.map((opt, idx) => `
+            <button type="button" class="quiz-opt" data-opt-id="${opt.id}" data-opt-idx="${idx}">
+              <span class="quiz-opt-key">${idx + 1}</span>${escapeHtml(isDeVi ? opt.meaning : fullGerman(opt))}
             </button>
           `).join('')}
         </div>
         <div id="quizNextArea" class="hidden" style="margin-top: 16px;">
-          <button type="button" class="btn btn-primary" id="btnQuizNext">Câu tiếp theo →</button>
+          <button type="button" class="btn btn-primary" id="btnQuizNext">Câu tiếp theo → <span class="small" style="opacity:0.8;">(Enter / Space)</span></button>
         </div>
       </div>
     `;
@@ -1166,6 +1199,18 @@ Trả về JSON duy nhất với các khóa:
     $('btnDeleteVerbSet').classList.toggle('hidden', Boolean(current?.isBuiltIn));
   }
 
+  function getCurrentTableScoreKey() {
+    return tableState.category === 'deklination'
+      ? `deklination:${tableState.deklinationCase}`
+      : `konjugation:${tableState.verbSetId}`;
+  }
+
+  function formatLastScoreBadge(scoreKey) {
+    const rec = appData.tableScores?.[scoreKey];
+    if (!rec) return '';
+    return `<span class="table-last-score" id="tableLastScoreBadge">🏆 Gần nhất: ${rec.correct}/${rec.total} (${rec.pct}%) • ${escapeHtml(rec.time || '')}</span>`;
+  }
+
   function renderTableExercise() {
     const container = $('tableExerciseContainer');
     tableState.currentCells = [];
@@ -1173,6 +1218,8 @@ Trả về JSON duy nhất với các khóa:
 
     const ratio = parseFloat($('tableBlankLevel').value);
     tableState.blankRatio = ratio;
+    const scoreKey = getCurrentTableScoreKey();
+    const scoreBadge = formatLastScoreBadge(scoreKey);
 
     let html = '';
 
@@ -1181,9 +1228,13 @@ Trả về JSON duy nhất với các khóa:
         ? ['nominativ', 'akkusativ', 'dativ']
         : [tableState.deklinationCase];
 
-      casesToRender.forEach((caseKey) => {
+      casesToRender.forEach((caseKey, idx) => {
         const tbl = window.DEUTSCH_DATA.DEKLINATION_TABLES[caseKey];
-        html += `<div class="drill-section-title">${escapeHtml(tbl.title)}</div>`;
+        if (idx === 0) {
+          html += `<div class="drill-title-row"><div class="drill-section-title">${escapeHtml(tbl.title)}</div>${scoreBadge}</div>`;
+        } else {
+          html += `<div class="drill-section-title">${escapeHtml(tbl.title)}</div>`;
+        }
         html += buildDrillTableHtml(tbl.columns, tbl.rows.map((r) => ({ label: r.label, values: r.values })), caseKey, ratio);
       });
     } else {
@@ -1193,7 +1244,7 @@ Trả về JSON duy nhất với các khóa:
         label: p,
         values: set.rows[p] || set.verbs.map(() => '')
       }));
-      html += `<div class="drill-section-title">${escapeHtml(set.name)}</div>`;
+      html += `<div class="drill-title-row"><div class="drill-section-title">${escapeHtml(set.name)}</div>${scoreBadge}</div>`;
       html += buildDrillTableHtml(set.verbs, rows, set.id, ratio);
     }
 
@@ -1283,6 +1334,21 @@ Trả về JSON duy nhất với các khóa:
     const summary = $('tableScoreSummary');
     summary.style.color = pct === 100 ? 'var(--success)' : pct >= 70 ? 'var(--der)' : 'var(--warn)';
     summary.textContent = `Kết quả: ${correct} / ${total} ô đúng (${pct}%)`;
+
+    // Save latest table score to localStorage
+    const scoreKey = getCurrentTableScoreKey();
+    if (!appData.tableScores || typeof appData.tableScores !== 'object') appData.tableScores = {};
+    const nowLabel = new Date().toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+    appData.tableScores[scoreKey] = { correct, total, pct, time: nowLabel };
+    saveData();
+
+    const titleRow = $('tableExerciseContainer').querySelector('.drill-title-row');
+    if (titleRow) {
+      const existingBadge = titleRow.querySelector('#tableLastScoreBadge');
+      const badgeHtml = formatLastScoreBadge(scoreKey);
+      if (existingBadge) existingBadge.outerHTML = badgeHtml;
+      else titleRow.insertAdjacentHTML('beforeend', badgeHtml);
+    }
   }
 
   function retryWrongTableCells() {
@@ -1369,7 +1435,10 @@ Trả về JSON duy nhất với các khóa:
 
     listEl.innerHTML = filtered.map((g) => {
       const isMasked = hideAllFormulas || maskedGrammarIds.has(g.id);
-      const examplesHtml = (g.examples || []).map((ex) => `<li>${escapeHtml(ex)}</li>`).join('');
+      const examplesHtml = (g.examples || []).map((ex) => {
+        const germanPart = ex.split(/\s+[—–-]\s+/)[0].trim();
+        return `<li>${escapeHtml(ex)}<button type="button" class="btn-speak-inline" data-speak-grammar="${escapeHtml(germanPart)}" title="Nghe phát âm tiếng Đức">🔊</button></li>`;
+      }).join('');
       return `
         <article class="grammar-card ${g.mastered ? 'is-mastered' : ''}">
           <div class="grammar-card-head">
@@ -1689,10 +1758,11 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         ? `<ul>${res.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`
         : `<p style="color: var(--success); margin: 4px 0;">Không có lỗi ngữ pháp! Rất xuất sắc.</p>`;
 
+      const correctedSentence = res.corrected || s.de;
       fbEl.innerHTML = `
         <h4>${res.isCorrect ? '✅' : '📝'} Điểm AI: ${escapeHtml(res.score)}/10</h4>
         ${errorsHtml}
-        <p style="margin: 6px 0 4px;"><strong>Câu sửa chuẩn:</strong> <span style="color: var(--success); font-weight: 700;">${escapeHtml(res.corrected || s.de)}</span></p>
+        <p style="margin: 6px 0 4px;"><strong>Câu sửa chuẩn:</strong> <span style="color: var(--success); font-weight: 700;">${escapeHtml(correctedSentence)}</span><button type="button" class="btn-speak-inline" data-saction="speak-ai-corrected" data-sidx="${idx}" data-speak-text="${escapeHtml(correctedSentence)}" title="Nghe phát âm tiếng Đức">🔊</button></p>
         ${res.tip ? `<p class="muted small">💡 ${escapeHtml(res.tip)}</p>` : ''}
       `;
     } catch (err) {
@@ -1844,14 +1914,22 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
       });
     });
 
+    // Auto-reset article when switching Loại từ
+    $('vocabType').addEventListener('change', (e) => {
+      const selectedType = e.target.value;
+      const artSel = $('vocabArticle');
+      if (['Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'].includes(selectedType)) {
+        artSel.value = '';
+      } else if (selectedType === 'Danh từ' && artSel.value === '') {
+        artSel.value = 'der';
+      }
+    });
+
     // Tab 1: Vocab Form & Actions
     $('vocabForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const editId = $('vocabEditId').value;
       const typedTopic = $('vocabTopic').value.trim() || appData.topics[0] || 'Essen & Trinken';
-      if (typedTopic && !appData.topics.includes(typedTopic)) {
-        appData.topics.push(typedTopic);
-      }
       const payload = {
         article: $('vocabArticle').value,
         word: $('vocabWord').value.trim(),
@@ -1863,6 +1941,19 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         note: $('vocabNote').value.trim()
       };
       if (!payload.word || !payload.meaning) return;
+
+      // Warn on duplicate German word (case-insensitive)
+      const duplicate = appData.vocab.find(
+        (v) => v.id !== editId && v.word.trim().toLowerCase() === payload.word.toLowerCase()
+      );
+      if (duplicate) {
+        const proceed = confirm(`Từ "${payload.word}" đã tồn tại trong kho từ vựng (${duplicate.meaning}). Bạn vẫn muốn lưu thêm không?`);
+        if (!proceed) return;
+      }
+
+      if (typedTopic && !appData.topics.includes(typedTopic)) {
+        appData.topics.push(typedTopic);
+      }
 
       if (editId) {
         const idx = appData.vocab.findIndex((v) => v.id === editId);
@@ -1983,9 +2074,15 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         return;
       }
 
+      const existingWords = new Set(appData.vocab.map((v) => v.word.trim().toLowerCase()));
+      bulkParsedItems.forEach((it) => {
+        it.isDuplicate = Boolean(it.word && existingWords.has(it.word.trim().toLowerCase()));
+      });
+
       const validCount = bulkParsedItems.filter((x) => x.valid).length;
+      const dupCount = bulkParsedItems.filter((x) => x.valid && x.isDuplicate).length;
       const invalidCount = bulkParsedItems.length - validCount;
-      $('bulkPreviewCount').textContent = `Đã tách ${bulkParsedItems.length} dòng (${validCount} hợp lệ${invalidCount ? `, ${invalidCount} thiếu Từ Đức hoặc Nghĩa` : ''})`;
+      $('bulkPreviewCount').textContent = `Đã tách ${bulkParsedItems.length} dòng (${validCount} hợp lệ${dupCount ? `, ${dupCount} đã có` : ''}${invalidCount ? `, ${invalidCount} thiếu Từ Đức hoặc Nghĩa` : ''})`;
 
       area.innerHTML = `
         <table class="preview-table">
@@ -2003,10 +2100,10 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
           </thead>
           <tbody>
             ${bulkParsedItems.map((it, i) => `
-              <tr class="${it.valid ? '' : 'row-invalid'}">
-                <td><input type="checkbox" ${it.valid ? 'checked' : 'disabled'} data-bulk-idx="${i}" /></td>
+              <tr class="${!it.valid ? 'row-invalid' : it.isDuplicate ? 'row-duplicate' : ''}">
+                <td><input type="checkbox" ${it.valid && !it.isDuplicate ? 'checked' : ''} ${it.valid ? '' : 'disabled'} data-bulk-idx="${i}" /></td>
                 <td>${it.article ? `<span class="art-pill art-${articleClass(it.article)}">${escapeHtml(it.article)}</span>` : '<span class="muted">-</span>'}</td>
-                <td><strong>${escapeHtml(it.word || '(Thiếu)')}</strong></td>
+                <td><strong>${escapeHtml(it.word || '(Thiếu)')}</strong>${it.isDuplicate ? '<span class="dup-badge">Đã có</span>' : ''}</td>
                 <td>${escapeHtml(it.plural || '-')}</td>
                 <td>${escapeHtml(it.meaning || '(Thiếu)')}</td>
                 <td>${escapeHtml(it.type || '-')}</td>
@@ -2114,10 +2211,17 @@ Trả về mảng JSON với cùng các phần tử và khóa:
         return;
       }
 
-      const checkedBoxes = $('bulkPreviewArea').querySelectorAll('input[type="checkbox"]:checked');
-      const indicesToAdd = checkedBoxes.length
-        ? Array.from(checkedBoxes).map((cb) => Number(cb.dataset.bulkIdx))
-        : bulkParsedItems.map((it, idx) => (it.valid ? idx : -1)).filter((i) => i >= 0);
+      const isPreviewVisible = !$('bulkPreviewSection').classList.contains('hidden');
+      let indicesToAdd = [];
+      if (isPreviewVisible) {
+        const checkedBoxes = $('bulkPreviewArea').querySelectorAll('input[type="checkbox"]:checked');
+        indicesToAdd = Array.from(checkedBoxes).map((cb) => Number(cb.dataset.bulkIdx));
+      } else {
+        const existingWords = new Set(appData.vocab.map((v) => v.word.trim().toLowerCase()));
+        indicesToAdd = bulkParsedItems
+          .map((it, idx) => (it.valid && !existingWords.has(it.word.trim().toLowerCase()) ? idx : -1))
+          .filter((i) => i >= 0);
+      }
 
       let count = 0;
       indicesToAdd.forEach((idx) => {
@@ -2272,7 +2376,7 @@ Trả về mảng JSON:
       initQuizMode();
     });
 
-    // Keyboard shortcuts for Flashcard & Speed Test
+    // Keyboard shortcuts for Flashcard, Quiz & Speed Test
     document.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       if (activeTab !== 'review-vocab') return;
@@ -2289,6 +2393,22 @@ Trả về mảng JSON:
         else if (e.key === '2') rateFlashcard(flashcardQueue[flashcardIndex].id, 'hard');
         else if (e.key === '3') rateFlashcard(flashcardQueue[flashcardIndex].id, 'good');
         else if (e.key === '4') rateFlashcard(flashcardQueue[flashcardIndex].id, 'master');
+      } else if (activeReviewMode === 'quiz') {
+        if (['1', '2', '3', '4'].includes(e.key)) {
+          const optIdx = Number(e.key) - 1;
+          const optBtn = $('quizContainer')?.querySelector(`.quiz-opt[data-opt-idx="${optIdx}"]`);
+          if (optBtn && !optBtn.disabled) {
+            e.preventDefault();
+            optBtn.click();
+          }
+        } else if (e.key === 'Enter' || e.code === 'Space') {
+          const nextArea = $('quizNextArea');
+          const nextBtn = $('btnQuizNext');
+          if (nextArea && !nextArea.classList.contains('hidden') && nextBtn) {
+            e.preventDefault();
+            nextBtn.click();
+          }
+        }
       }
     });
 
@@ -2488,6 +2608,11 @@ Trả về JSON theo đúng cấu trúc sau (mỗi mảng có độ dài bằng 
     });
 
     $('grammarList').addEventListener('click', (e) => {
+      const speakExBtn = e.target.closest('[data-speak-grammar]');
+      if (speakExBtn) {
+        speakGerman(speakExBtn.dataset.speakGrammar);
+        return;
+      }
       const el = e.target.closest('[data-gaction]');
       if (!el) return;
       const action = el.dataset.gaction;
@@ -2623,6 +2748,8 @@ Trả về JSON theo đúng cấu trúc sau (mỗi mảng có độ dài bằng 
         fb.innerHTML = `💡 <strong>Đáp án tham khảo:</strong> ${escapeHtml(s.de)} <button type="button" class="icon-btn" style="margin-left:6px;" data-saction="speak-ref" data-sidx="${idx}">🔊</button>`;
       } else if (action === 'speak-ref') {
         speakGerman(s.de);
+      } else if (action === 'speak-ai-corrected') {
+        speakGerman(btn.dataset.speakText || s.de);
       } else if (action === 'reset-chips') {
         if (s.de) {
           buildChipStateForSentence(idx, s.de);
