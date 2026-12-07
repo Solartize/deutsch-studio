@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deutsch Studio - Das Leben A1</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- TOP HEADER -->
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="36" height="36" rx="10" fill="url(#logoGrad)" />
+            <rect x="7" y="9" width="22" height="5" rx="2" fill="#0f172a" />
+            <rect x="7" y="15.5" width="22" height="5" rx="2" fill="#ef4444" />
+            <rect x="7" y="22" width="22" height="5" rx="2" fill="#facc15" />
+            <defs>
+              <linearGradient id="logoGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#2563eb" />
+                <stop offset="1" stop-color="#1d4ed8" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>Deutsch Studio</h1>
+            <span class="edition-badge">Das Leben A1</span>
+          </div>
+          <p class="brand-slogan">Ghi nhớ chủ động - Luyện chia bảng &amp; phản xạ thông minh</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btnOpenApiModal" class="btn btn-ghost btn-sm" title="Cài đặt Gemini API Key">
+          <span class="status-dot" id="apiStatusDot"></span>
+          <span class="btn-label">API Key</span>
+        </button>
+
+        <button id="btnOpenSyncModal" class="btn btn-ghost btn-sm" title="Đồng bộ GitHub Gist">
+          <span class="status-dot" id="syncStatusDot"></span>
+          <span class="btn-label">Đồng bộ</span>
+        </button>
+
+        <div class="dropdown" id="dataDropdown">
+          <button id="btnDataMenu" class="btn btn-ghost btn-sm" aria-haspopup="true" aria-expanded="false">
+            <span class="icon">💾</span>
+            <span class="btn-label">Dữ liệu</span>
+            <span class="caret">▾</span>
+          </button>
+          <div class="dropdown-menu" id="dataDropdownMenu">
+            <button type="button" class="dropdown-item" id="btnExportJson">📦 Sao lưu JSON</button>
+            <button type="button" class="dropdown-item" id="btnExportTxt">📄 Xuất TXT</button>
+            <div class="dropdown-divider"></div>
+            <button type="button" class="dropdown-item" id="btnImportJsonTrigger">📥 Khôi phục JSON</button>
+            <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
+          </div>
+        </div>
+
+        <button id="btnThemeToggle" class="btn btn-icon" title="Chuyển chế độ Sáng / Tối" aria-label="Chuyển chế độ Sáng / Tối">
+          <span id="themeIcon">☀️</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="main-nav" aria-label="Điều hướng chính">
+      <div class="container nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="vocab" role="tab" aria-selected="true">
+          <span class="tab-icon">📚</span>
+          <span>Kho Từ Vựng</span>
+          <span class="badge" id="badgeVocabCount">0</span>
+        </button>
+        <button class="nav-tab" data-tab="review-vocab" role="tab" aria-selected="false">
+          <span class="tab-icon">⚡</span>
+          <span>Ôn Tập Từ Vựng</span>
+          <span class="badge badge-warn" id="badgeDueCount">0</span>
+        </button>
+        <button class="nav-tab" data-tab="tables" role="tab" aria-selected="false">
+          <span class="tab-icon">📊</span>
+          <span>Luyện Điền Bảng</span>
+        </button>
+        <button class="nav-tab" data-tab="grammar" role="tab" aria-selected="false">
+          <span class="tab-icon">🧩</span>
+          <span>Kho Ngữ Pháp</span>
+          <span class="badge" id="badgeGrammarCount">0</span>
+        </button>
+        <button class="nav-tab" data-tab="review-grammar" role="tab" aria-selected="false">
+          <span class="tab-icon">✍️</span>
+          <span>Ôn Tập Ngữ Pháp</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container app-main">
+    <!-- ==================== TAB 1: KHO TỪ VỰNG ==================== -->
+    <section id="tab-vocab" class="tab-panel active">
+      <!-- Add / Edit Vocab Form Card -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="vocabFormTitle">Thêm từ vựng mới</h2>
+            <p class="muted">Lưu từ vựng kèm mạo từ tô màu, số nhiều và mẹo nhớ theo từng Einheit</p>
+          </div>
+          <div class="quick-actions">
+            <button type="button" class="btn btn-ai btn-sm" id="btnAiQuickFillVocab">✨ AI điền nhanh</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnOpenBulkModal">📋 Nhập hàng loạt</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnOpenPassageModal">📝 AI nhập từ đoạn văn</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnOpenTopicsModal">🏷️ Quản lý Chủ đề</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnLoadSampleVocab">🇩🇪 Nạp gói mẫu A1</button>
+          </div>
+        </div>
+
+        <form id="vocabForm" class="form-grid">
+          <input type="hidden" id="vocabEditId" />
+
+          <div class="form-group">
+            <label for="vocabArticle">Mạo từ</label>
+            <select id="vocabArticle">
+              <option value="der">der (Giống đực)</option>
+              <option value="die">die (Giống cái)</option>
+              <option value="das">das (Giống trung)</option>
+              <option value="Plural">Plural (Số nhiều)</option>
+              <option value="">Không có</option>
+            </select>
+          </div>
+
+          <div class="form-group span-2">
+            <label for="vocabWord">Từ gốc tiếng Đức *</label>
+            <div class="input-with-tools">
+              <input type="text" id="vocabWord" placeholder="VD: Apfel, einkaufen, lecker..." required />
+              <div class="umlaut-mini" data-target="vocabWord">
+                <button type="button" data-char="ä">ä</button>
+                <button type="button" data-char="ö">ö</button>
+                <button type="button" data-char="ü">ü</button>
+                <button type="button" data-char="ß">ß</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="vocabPlural">Dạng số nhiều (Plural)</label>
+            <input type="text" id="vocabPlural" placeholder="VD: die Äpfel" />
+          </div>
+
+          <div class="form-group span-2">
+            <label for="vocabMeaning">Nghĩa tiếng Việt *</label>
+            <input type="text" id="vocabMeaning" placeholder="VD: quả táo" required />
+          </div>
+
+          <div class="form-group">
+            <label for="vocabType">Loại từ</label>
+            <select id="vocabType">
+              <option value="Danh từ">Danh từ</option>
+              <option value="Động từ">Động từ</option>
+              <option value="Tính từ">Tính từ</option>
+              <option value="Trạng từ">Trạng từ</option>
+              <option value="Cụm từ">Cụm từ</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="vocabTopic">Chủ đề</label>
+            <select id="vocabTopic"></select>
+          </div>
+
+          <div class="form-group">
+            <label for="vocabEinheit">Einheit</label>
+            <select id="vocabEinheit">
+              <option value="Einheit 1">Einheit 1</option>
+              <option value="Einheit 2">Einheit 2</option>
+              <option value="Einheit 3">Einheit 3</option>
+              <option value="Einheit 4" selected>Einheit 4</option>
+              <option value="Einheit 5">Einheit 5</option>
+              <option value="Einheit 6">Einheit 6</option>
+              <option value="Einheit 7">Einheit 7</option>
+              <option value="Einheit 8">Einheit 8</option>
+              <option value="Einheit 9">Einheit 9</option>
+              <option value="Einheit 10">Einheit 10</option>
+              <option value="Einheit 11">Einheit 11</option>
+              <option value="Einheit 12">Einheit 12</option>
+            </select>
+          </div>
+
+          <div class="form-group span-3">
+            <label for="vocabNote">Ghi chú mẹo nhớ</label>
+            <input type="text" id="vocabNote" placeholder="VD: Hậu tố -chen luôn là das, câu ví dụ ngắn..." />
+          </div>
+
+          <div class="form-actions span-3">
+            <button type="submit" class="btn btn-primary" id="btnSaveVocab">➕ Lưu từ vựng</button>
+            <button type="button" class="btn btn-ghost hidden" id="btnCancelEditVocab">Hủy sửa</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Progress & Filters -->
+      <div class="card">
+        <div class="progress-block">
+          <div class="progress-header">
+            <span id="vocabProgressText">Đã thuộc: 0 / 0 từ (0%)</span>
+            <div class="legend-pills">
+              <span class="art-pill art-der">der</span>
+              <span class="art-pill art-die">die</span>
+              <span class="art-pill art-das">das</span>
+              <span class="art-pill art-plural">Plural</span>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="vocabProgressFill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input type="search" id="vocabSearch" placeholder="🔍 Tìm theo từ tiếng Đức hoặc nghĩa tiếng Việt..." />
+          <select id="filterVocabType">
+            <option value="">Tất cả loại từ</option>
+            <option value="Danh từ">Danh từ</option>
+            <option value="Động từ">Động từ</option>
+            <option value="Tính từ">Tính từ</option>
+            <option value="Trạng từ">Trạng từ</option>
+            <option value="Cụm từ">Cụm từ</option>
+          </select>
+          <select id="filterVocabTopic">
+            <option value="">Tất cả chủ đề</option>
+          </select>
+          <select id="filterVocabEinheit">
+            <option value="">Tất cả Einheit</option>
+            <option value="Einheit 1">Einheit 1</option>
+            <option value="Einheit 2">Einheit 2</option>
+            <option value="Einheit 3">Einheit 3</option>
+            <option value="Einheit 4">Einheit 4</option>
+            <option value="Einheit 5">Einheit 5</option>
+            <option value="Einheit 6">Einheit 6</option>
+            <option value="Einheit 7">Einheit 7</option>
+            <option value="Einheit 8">Einheit 8</option>
+            <option value="Einheit 9">Einheit 9</option>
+            <option value="Einheit 10">Einheit 10</option>
+            <option value="Einheit 11">Einheit 11</option>
+            <option value="Einheit 12">Einheit 12</option>
+          </select>
+          <select id="filterVocabStatus">
+            <option value="">Tất cả trạng thái</option>
+            <option value="new">Chưa học</option>
+            <option value="mastered">Đã học (Đã thuộc)</option>
+            <option value="wrong">Hay sai</option>
+            <option value="hard">Khó nhớ</option>
+          </select>
+        </div>
+
+        <div id="vocabList" class="vocab-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: ÔN TẬP TỪ VỰNG ==================== -->
+    <section id="tab-review-vocab" class="tab-panel">
+      <!-- SRS Overview Stats -->
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-label">Chưa học</div>
+          <div class="stat-value" id="statNew">0</div>
+        </div>
+        <div class="stat-card stat-warn">
+          <div class="stat-label">Đến hạn ôn</div>
+          <div class="stat-value" id="statDue">0</div>
+        </div>
+        <div class="stat-card stat-info">
+          <div class="stat-label">Ôn sau 2 ngày</div>
+          <div class="stat-value" id="statScheduled">0</div>
+        </div>
+        <div class="stat-card stat-success">
+          <div class="stat-label">Đã thuộc</div>
+          <div class="stat-value" id="statMastered">0</div>
+        </div>
+        <div class="stat-card stat-danger">
+          <div class="stat-label">Tổng lần sai</div>
+          <div class="stat-value" id="statWrongTotal">0</div>
+        </div>
+      </div>
+
+      <!-- Mode Switcher & Scope -->
+      <div class="card">
+        <div class="review-toolbar">
+          <div class="segmented" id="reviewModeTabs">
+            <button type="button" class="seg-btn active" data-mode="flashcard">🃏 Flashcard lật thẻ</button>
+            <button type="button" class="seg-btn" data-mode="quiz">🎯 Trắc nghiệm 4 đáp án</button>
+            <button type="button" class="seg-btn" data-mode="speed">⚡ Speed Test der/die/das</button>
+          </div>
+          <div class="review-scope">
+            <select id="reviewScopeFilter" title="Phạm vi từ ôn tập">
+              <option value="due">Đến hạn &amp; Chưa học</option>
+              <option value="all">Tất cả từ vựng</option>
+              <option value="wrong">Từ hay sai</option>
+              <option value="hard">Từ khó nhớ</option>
+            </select>
+            <select id="reviewEinheitFilter" title="Lọc theo Einheit">
+              <option value="">Mọi Einheit</option>
+              <option value="Einheit 1">Einheit 1</option>
+              <option value="Einheit 2">Einheit 2</option>
+              <option value="Einheit 3">Einheit 3</option>
+              <option value="Einheit 4">Einheit 4</option>
+              <option value="Einheit 5">Einheit 5</option>
+              <option value="Einheit 6">Einheit 6</option>
+              <option value="Einheit 7">Einheit 7</option>
+              <option value="Einheit 8">Einheit 8</option>
+              <option value="Einheit 9">Einheit 9</option>
+              <option value="Einheit 10">Einheit 10</option>
+              <option value="Einheit 11">Einheit 11</option>
+              <option value="Einheit 12">Einheit 12</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- MODE 1: FLASHCARD -->
+        <div id="review-mode-flashcard" class="review-stage">
+          <div id="flashcardContainer"></div>
+        </div>
+
+        <!-- MODE 2: MULTIPLE CHOICE QUIZ -->
+        <div id="review-mode-quiz" class="review-stage hidden">
+          <div class="quiz-top-bar">
+            <div class="segmented segmented-sm" id="quizDirectionToggle">
+              <button type="button" class="seg-btn active" data-dir="de-vi">Đức → Việt</button>
+              <button type="button" class="seg-btn" data-dir="vi-de">Việt → Đức</button>
+            </div>
+            <div class="score-pill" id="quizScoreText">Đúng: 0 / 0</div>
+          </div>
+          <div id="quizContainer"></div>
+        </div>
+
+        <!-- MODE 3: SPEED TEST DER / DIE / DAS -->
+        <div id="review-mode-speed" class="review-stage hidden">
+          <div id="speedContainer"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: LUYỆN ĐIỀN BẢNG ==================== -->
+    <section id="tab-tables" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Luyện Điền Bảng (Excel-style Active Recall)</h2>
+            <p class="muted">Luyện phản xạ biến cách mạo từ và chia động từ chuẩn giáo trình Das Leben A1</p>
+          </div>
+          <div class="segmented" id="tableCategorySwitch">
+            <button type="button" class="seg-btn active" data-cat="deklination">📐 Bảng Biến Cách (Deklination)</button>
+            <button type="button" class="seg-btn" data-cat="konjugation">⚙️ Bảng Chia Động Từ (Konjugation)</button>
+          </div>
+        </div>
+
+        <!-- Sub-controls for Deklination -->
+        <div id="deklinationControls" class="table-subcontrols">
+          <div class="control-group">
+            <label>Chọn Cách (Kasus):</label>
+            <div class="pill-group" id="deklinationCaseBtns">
+              <button type="button" class="pill-btn active" data-case="nominativ">Nominativ (Cách 1)</button>
+              <button type="button" class="pill-btn" data-case="akkusativ">Akkusativ (Cách 4)</button>
+              <button type="button" class="pill-btn" data-case="dativ">Dativ (Cách 3)</button>
+              <button type="button" class="pill-btn" data-case="all">Tổng hợp (Cả 3 cách)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-controls for Konjugation -->
+        <div id="konjugationControls" class="table-subcontrols hidden">
+          <div class="control-group">
+            <label>Chọn bộ động từ:</label>
+            <div class="verb-set-row">
+              <select id="verbSetSelect"></select>
+              <button type="button" class="btn btn-primary btn-sm" id="btnOpenNewVerbSetModal">+ Tạo bảng động từ mới</button>
+              <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btnDeleteVerbSet" title="Xóa bộ động từ tùy chỉnh">🗑️ Xóa bộ này</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Smart Exercise Toolbar -->
+        <div class="table-toolbar">
+          <div class="toolbar-left">
+            <label for="tableBlankLevel">Mức đục lỗ:</label>
+            <select id="tableBlankLevel">
+              <option value="0.4">Đục lỗ dễ (ẩn 40%)</option>
+              <option value="0.7">Đục lỗ khó (ẩn 70%)</option>
+              <option value="1">Trống toàn bộ (ẩn 100% như Excel)</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRegenerateBlanks">🔀 Tạo đề mới</button>
+          </div>
+
+          <div class="toolbar-right">
+            <label class="switch-label" title="Tự động đổi ae→ä, oe→ö, ue→ü, ss→ß khi gõ">
+              <input type="checkbox" id="toggleTableAutoUmlaut" checked />
+              <span>Tự chuyển ae/oe/ue/ss</span>
+            </label>
+            <div class="umlaut-bar" id="tableUmlautBar" aria-label="Phím nhanh Umlaut">
+              <button type="button" data-char="ä">ä</button>
+              <button type="button" data-char="ö">ö</button>
+              <button type="button" data-char="ü">ü</button>
+              <button type="button" data-char="ß">ß</button>
+            </div>
+          </div>
+        </div>
+
+        <p class="table-hint">
+          💡 Mẹo: Dùng phím <kbd>Tab</kbd> hoặc <kbd>Enter</kbd> để nhảy nhanh sang ô trống tiếp theo. Với ô không tồn tại (như <code>ein</code> ở số nhiều), hãy điền <code>X</code>.
+        </p>
+
+        <!-- Dynamic Table Area -->
+        <div id="tableExerciseContainer" class="table-responsive"></div>
+
+        <!-- Check & Action Buttons -->
+        <div class="table-footer">
+          <div class="table-action-btns">
+            <button type="button" class="btn btn-primary" id="btnCheckTable">✅ Kiểm tra đáp án</button>
+            <button type="button" class="btn btn-secondary" id="btnRetryWrongCells">🔁 Làm lại các ô sai</button>
+            <button type="button" class="btn btn-ghost" id="btnRevealTable">👁️ Hiện đáp án</button>
+          </div>
+          <div id="tableScoreSummary" class="score-summary"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: KHO NGỮ PHÁP ==================== -->
+    <section id="tab-grammar" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="grammarFormTitle">Thêm cấu trúc ngữ pháp mới</h2>
+            <p class="muted">Hệ thống hóa công thức, cách dùng và câu ví dụ Das Leben A1</p>
+          </div>
+          <div class="quick-actions">
+            <button type="button" class="btn btn-ai btn-sm" id="btnAiQuickFillGrammar">✨ AI điền nhanh</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnLoadSampleGrammar">🇩🇪 Nạp cấu trúc mẫu A1</button>
+          </div>
+        </div>
+
+        <form id="grammarForm" class="form-grid">
+          <input type="hidden" id="grammarEditId" />
+
+          <div class="form-group span-2">
+            <label for="grammarTitle">Tên cấu trúc *</label>
+            <input type="text" id="grammarTitle" placeholder="VD: Động từ khuyết thiếu Modalverben, Cách 4 Akkusativ..." required />
+          </div>
+
+          <div class="form-group">
+            <label for="grammarEinheit">Einheit</label>
+            <select id="grammarEinheit">
+              <option value="Einheit 1">Einheit 1</option>
+              <option value="Einheit 2">Einheit 2</option>
+              <option value="Einheit 3">Einheit 3</option>
+              <option value="Einheit 4">Einheit 4</option>
+              <option value="Einheit 5">Einheit 5</option>
+              <option value="Einheit 6">Einheit 6</option>
+              <option value="Einheit 7">Einheit 7</option>
+              <option value="Einheit 8">Einheit 8</option>
+              <option value="Einheit 9">Einheit 9</option>
+              <option value="Einheit 10">Einheit 10</option>
+              <option value="Einheit 11">Einheit 11</option>
+              <option value="Einheit 12">Einheit 12</option>
+            </select>
+          </div>
+
+          <div class="form-group span-3">
+            <label for="grammarFormula">Công thức tổng quát *</label>
+            <input type="text" id="grammarFormula" placeholder="VD: Subjekt + Modalverb (chia) + ... + Infinitiv (cuối câu)" required />
+          </div>
+
+          <div class="form-group span-3">
+            <label for="grammarExplanation">Giải thích cách dùng</label>
+            <textarea id="grammarExplanation" rows="2" placeholder="Giải thích ngắn gọn quy tắc sử dụng và lưu ý quan trọng..."></textarea>
+          </div>
+
+          <div class="form-group span-3">
+            <label for="grammarExamples">Câu ví dụ mẫu (mỗi dòng 1 cặp Đức — Việt)</label>
+            <textarea id="grammarExamples" rows="3" placeholder="Ich kann Deutsch sprechen. — Tôi có thể nói tiếng Đức.&#10;Du musst heute lernen. — Hôm nay bạn phải học bài."></textarea>
+          </div>
+
+          <div class="form-actions span-3">
+            <button type="submit" class="btn btn-primary" id="btnSaveGrammar">➕ Lưu cấu trúc</button>
+            <button type="button" class="btn btn-ghost hidden" id="btnCancelEditGrammar">Hủy sửa</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Grammar Progress & List -->
+      <div class="card">
+        <div class="progress-block">
+          <div class="progress-header">
+            <span id="grammarProgressText">Đã thuộc: 0 / 0 cấu trúc (0%)</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAllFormulas">🙈 Ẩn tất cả công thức</button>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="grammarProgressFill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input type="search" id="grammarSearch" placeholder="🔍 Tìm cấu trúc ngữ pháp hoặc công thức..." />
+          <select id="filterGrammarEinheit">
+            <option value="">Tất cả Einheit</option>
+            <option value="Einheit 1">Einheit 1</option>
+            <option value="Einheit 2">Einheit 2</option>
+            <option value="Einheit 3">Einheit 3</option>
+            <option value="Einheit 4">Einheit 4</option>
+            <option value="Einheit 5">Einheit 5</option>
+            <option value="Einheit 6">Einheit 6</option>
+            <option value="Einheit 7">Einheit 7</option>
+            <option value="Einheit 8">Einheit 8</option>
+            <option value="Einheit 9">Einheit 9</option>
+            <option value="Einheit 10">Einheit 10</option>
+            <option value="Einheit 11">Einheit 11</option>
+            <option value="Einheit 12">Einheit 12</option>
+          </select>
+          <select id="filterGrammarStatus">
+            <option value="">Tất cả trạng thái</option>
+            <option value="unmastered">Chưa thuộc</option>
+            <option value="mastered">Đã thuộc</option>
+          </select>
+        </div>
+
+        <div id="grammarList" class="grammar-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: ÔN TẬP NGỮ PHÁP ==================== -->
+    <section id="tab-review-grammar" class="tab-panel">
+      <div class="card">
+        <div class="grammar-review-selector">
+          <label for="reviewGrammarSelect">Chọn cấu trúc ngữ pháp cần ôn:</label>
+          <select id="reviewGrammarSelect"></select>
+        </div>
+
+        <div id="grammarReviewEmpty" class="empty-state hidden">
+          Chưa có cấu trúc ngữ pháp nào. Hãy thêm ở tab <strong>Kho Ngữ Pháp</strong> trước nhé!
+        </div>
+
+        <div id="grammarReviewBody">
+          <!-- Part 1: Recall Formula -->
+          <div class="subcard">
+            <div class="subcard-header">
+              <div>
+                <span class="pill-tag" id="rgEinheitBadge">Einheit 1</span>
+                <h3 id="rgTitle">Tên cấu trúc</h3>
+              </div>
+              <span class="step-label">Phần 1 • Nhớ lại công thức</span>
+            </div>
+            <p class="muted" id="rgExplanation"></p>
+
+            <div class="formula-recall-box">
+              <input type="text" id="rgFormulaInput" placeholder="Nhập công thức tổng quát bằng tiếng Đức..." />
+              <div class="formula-recall-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="btnCheckFormulaRecall">✅ Kiểm tra</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnHintFormulaRecall">💡 Gợi ý / Hiện công thức</button>
+              </div>
+            </div>
+            <div id="rgFormulaFeedback" class="feedback-box hidden"></div>
+          </div>
+
+          <!-- Part 2: Vietnamese -> German Translation (5 sentences) -->
+          <div class="subcard">
+            <div class="subcard-header wrap-header">
+              <div>
+                <h3>Phần 2 • Dịch Việt - Đức (Tối đa 5 câu)</h3>
+                <p class="muted">Chuyển đổi linh hoạt giữa tự gõ câu hoặc ghép từ, kèm AI chấm và sửa lỗi chi tiết</p>
+              </div>
+              <div class="translation-controls">
+                <div class="segmented segmented-sm" id="translationModeSwitch">
+                  <button type="button" class="seg-btn active" data-mode="type">⌨️ Tự gõ câu</button>
+                  <button type="button" class="seg-btn" data-mode="chips">🧩 Ghép từ thành câu</button>
+                </div>
+                <button type="button" class="btn btn-ai btn-sm" id="btnAiNew5Sentences">✨ AI đổi bộ 5 câu mới</button>
+              </div>
+            </div>
+
+            <div class="translation-tools-bar" id="translationTypeTools">
+              <label class="switch-label">
+                <input type="checkbox" id="toggleTransAutoUmlaut" checked />
+                <span>Tự chuyển ae/oe/ue/ss</span>
+              </label>
+              <div class="umlaut-bar" id="transUmlautBar">
+                <button type="button" data-char="ä">ä</button>
+                <button type="button" data-char="ö">ö</button>
+                <button type="button" data-char="ü">ü</button>
+                <button type="button" data-char="ß">ß</button>
+              </div>
+            </div>
+
+            <div id="translationSentencesList" class="sentences-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. API KEY MODAL -->
+  <div class="modal-backdrop hidden" id="modalApi">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>🔑 Cài đặt Gemini API Key</h3>
+        <button type="button" class="modal-close" data-close-modal="modalApi">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Key được lưu trực tiếp trong <code>localStorage</code> trên trình duyệt của bạn, chỉ dùng để gọi Google Gemini API cho các tính năng AI.</p>
+        <div class="form-group">
+          <label for="inputGeminiKey">Gemini API Key</label>
+          <input type="password" id="inputGeminiKey" placeholder="AIza..." autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="selectGeminiModel">Model Gemini</label>
+          <select id="selectGeminiModel">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (Khuyên dùng - Nhanh &amp; chuẩn)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (Chuyên sâu)</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash (Nhẹ)</option>
+          </select>
+        </div>
+        <div id="apiTestStatus" class="status-msg hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger-ghost" id="btnClearApiKey">Xóa Key</button>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-secondary" id="btnTestApiKey">Kiểm tra kết nối</button>
+          <button type="button" class="btn btn-primary" id="btnSaveApiKey">Lưu cài đặt</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. GITHUB GIST SYNC MODAL -->
+  <div class="modal-backdrop hidden" id="modalSync">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>☁️ Đồng bộ GitHub Gist</h3>
+        <button type="button" class="modal-close" data-close-modal="modalSync">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Đồng bộ toàn bộ từ vựng, tiến độ học, bảng động từ và ngữ pháp giữa PC và điện thoại qua GitHub Gist bí mật.</p>
+        <div class="form-group">
+          <label for="inputGithubToken">GitHub Personal Access Token (quyền <code>gist</code>)</label>
+          <input type="password" id="inputGithubToken" placeholder="ghp_... hoặc github_pat_..." autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="inputGistId">Gist ID (để trống nếu muốn tạo mới)</label>
+          <div class="input-inline">
+            <input type="text" id="inputGistId" placeholder="VD: a1b2c3d4e5f6..." />
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCreateGist">✨ Tạo Gist mới</button>
+          </div>
+        </div>
+        <label class="switch-label sync-toggle">
+          <input type="checkbox" id="toggleAutoSync" />
+          <span>Tự động đồng bộ (Push) khi thêm / sửa dữ liệu</span>
+        </label>
+        <div id="syncStatusMsg" class="status-msg hidden"></div>
+        <p class="muted small" id="lastSyncInfo">Chưa đồng bộ lần nào.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnPullGist">⬇️ Kéo về (Pull)</button>
+        <button type="button" class="btn btn-primary" id="btnPushGist">⬆️ Đẩy lên (Push)</button>
+        <button type="button" class="btn btn-ghost" id="btnSaveSyncConfig">Lưu cấu hình</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. BULK IMPORT VOCAB MODAL -->
+  <div class="modal-backdrop hidden" id="modalBulkVocab">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3>📋 Nhập từ vựng hàng loạt (AI phân tích)</h3>
+        <button type="button" class="modal-close" data-close-modal="modalBulkVocab">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Dán danh sách từ tiếng Đức cách nhau bằng dấu phẩy hoặc xuống dòng (VD: <code>Apfel, Banane, Brot, Käse, einkaufen</code>). AI sẽ tự điền mạo từ, số nhiều, loại từ và nghĩa tiếng Việt.</p>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="bulkTopic">Chủ đề mặc định</label>
+            <select id="bulkTopic"></select>
+          </div>
+          <div class="form-group">
+            <label for="bulkEinheit">Einheit mặc định</label>
+            <select id="bulkEinheit">
+              <option value="Einheit 1">Einheit 1</option>
+              <option value="Einheit 2">Einheit 2</option>
+              <option value="Einheit 3">Einheit 3</option>
+              <option value="Einheit 4" selected>Einheit 4</option>
+              <option value="Einheit 5">Einheit 5</option>
+              <option value="Einheit 6">Einheit 6</option>
+              <option value="Einheit 7">Einheit 7</option>
+              <option value="Einheit 8">Einheit 8</option>
+              <option value="Einheit 9">Einheit 9</option>
+              <option value="Einheit 10">Einheit 10</option>
+              <option value="Einheit 11">Einheit 11</option>
+              <option value="Einheit 12">Einheit 12</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="bulkRawInput">Danh sách từ thô</label>
+          <textarea id="bulkRawInput" rows="4" placeholder="Apfel, Banane, Brot, Käse, Tomate, Frühstück..."></textarea>
+        </div>
+        <button type="button" class="btn btn-ai" id="btnAiParseBulk">✨ Phân tích bằng AI</button>
+        <div id="bulkPreviewArea" class="preview-list hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalBulkVocab">Đóng</button>
+        <button type="button" class="btn btn-primary hidden" id="btnConfirmBulkAdd">➕ Thêm tất cả vào kho</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. AI EXTRACT FROM PASSAGE MODAL -->
+  <div class="modal-backdrop hidden" id="modalPassageVocab">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3>📝 AI trích xuất từ vựng từ đoạn văn A1</h3>
+        <button type="button" class="modal-close" data-close-modal="modalPassageVocab">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Dán một đoạn hội thoại hoặc bài đọc tiếng Đức A1. AI sẽ lọc ra các từ vựng mới quan trọng kèm mạo từ, số nhiều và nghĩa tiếng Việt.</p>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="passageTopic">Chủ đề gán cho từ</label>
+            <select id="passageTopic"></select>
+          </div>
+          <div class="form-group">
+            <label for="passageEinheit">Einheit</label>
+            <select id="passageEinheit">
+              <option value="Einheit 1">Einheit 1</option>
+              <option value="Einheit 2">Einheit 2</option>
+              <option value="Einheit 3">Einheit 3</option>
+              <option value="Einheit 4" selected>Einheit 4</option>
+              <option value="Einheit 5">Einheit 5</option>
+              <option value="Einheit 6">Einheit 6</option>
+              <option value="Einheit 7">Einheit 7</option>
+              <option value="Einheit 8">Einheit 8</option>
+              <option value="Einheit 9">Einheit 9</option>
+              <option value="Einheit 10">Einheit 10</option>
+              <option value="Einheit 11">Einheit 11</option>
+              <option value="Einheit 12">Einheit 12</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="passageInput">Đoạn hội thoại / bài đọc tiếng Đức</label>
+          <textarea id="passageInput" rows="5" placeholder="Hallo! Ich möchte gern ein Brot, vier Brötchen und 200 Gramm Käse kaufen..."></textarea>
+        </div>
+        <button type="button" class="btn btn-ai" id="btnAiExtractPassage">✨ Trích xuất từ vựng</button>
+        <div id="passagePreviewArea" class="preview-list hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalPassageVocab">Đóng</button>
+        <button type="button" class="btn btn-primary hidden" id="btnConfirmPassageAdd">➕ Thêm các từ đã chọn</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. MANAGE TOPICS MODAL -->
+  <div class="modal-backdrop hidden" id="modalTopics">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>🏷️ Quản lý Chủ đề từ vựng</h3>
+        <button type="button" class="modal-close" data-close-modal="modalTopics">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="input-inline">
+          <input type="text" id="inputNewTopic" placeholder="Tên chủ đề mới (VD: Schule & Studium)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddTopic">➕ Thêm</button>
+        </div>
+        <div id="topicsList" class="topics-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalTopics">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. CREATE CUSTOM VERB TABLE MODAL -->
+  <div class="modal-backdrop hidden" id="modalNewVerbSet">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3>⚙️ Tạo bảng động từ mới</h3>
+        <button type="button" class="modal-close" data-close-modal="modalNewVerbSet">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="inputVerbSetName">Tên bộ động từ *</label>
+          <input type="text" id="inputVerbSetName" placeholder="VD: Bộ 4: Động từ Einheit 6" />
+        </div>
+        <div class="form-group">
+          <label for="inputVerbSetList">Danh sách động từ nguyên mẫu (cách nhau bằng dấu phẩy) *</label>
+          <div class="input-inline">
+            <input type="text" id="inputVerbSetList" placeholder="VD: kommen, gehen, trinken, helfen, treffen" />
+            <button type="button" class="btn btn-ai btn-sm" id="btnAiGenVerbTable">✨ AI sinh bảng chuẩn</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Bảng đáp án chia động từ (có thể chỉnh tay trước khi lưu):</label>
+          <div id="newVerbTableEditor" class="table-responsive">
+            <p class="muted small">Nhập danh sách động từ rồi bấm <strong>AI sinh bảng chuẩn</strong> hoặc bấm <strong>Tạo khung nhập tay</strong>.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnManualVerbGrid" style="margin-top: 8px;">📝 Tạo khung nhập tay</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalNewVerbSet">Hủy</button>
+        <button type="button" class="btn btn-primary" id="btnSaveVerbSet">💾 Lưu bộ động từ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
