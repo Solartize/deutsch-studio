@@ -634,10 +634,24 @@ input:focus, select:focus, textarea:focus {
 .art-none { background: var(--none-bg); color: var(--text-muted); border: 1px solid var(--border-strong); }
 
 .filter-bar {
-  display: grid;
-  grid-template-columns: 2fr repeat(4, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
   margin-bottom: 16px;
+}
+
+.filter-bar input[type="search"] {
+  flex: 2 1 220px;
+}
+
+.filter-bar select {
+  flex: 1 1 135px;
+}
+
+.filter-bar .btn-select-all {
+  flex: 0 0 auto;
+  height: 38px;
 }
 
 /* ==================== VOCAB CARDS ==================== */
@@ -2349,6 +2363,206 @@ input:focus, select:focus, textarea:focus {
   font-size: 22px;
 }
 
+/* ==================== BULK SELECTION & COLOR TAGS ==================== */
+.card-select-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.card-select-cb {
+  width: 17px;
+  height: 17px;
+  margin: 3px 0 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.vocab-card.is-selected,
+.grammar-card.is-selected {
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35), 0 6px 18px rgba(37, 99, 235, 0.16);
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.1), rgba(37, 99, 235, 0.03));
+}
+
+[data-theme="light"] .vocab-card.is-selected,
+[data-theme="light"] .grammar-card.is-selected {
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.08), #ffffff);
+}
+
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.16), rgba(99, 102, 241, 0.12));
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.12);
+}
+
+[data-theme="light"] .bulk-bar {
+  background: linear-gradient(135deg, #eff6ff, #eef2ff);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.bulk-bar-left,
+.bulk-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bulk-count {
+  font-size: 13px;
+  font-weight: 800;
+  color: #93c5fd;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.25);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  white-space: nowrap;
+}
+
+[data-theme="light"] .bulk-count {
+  color: var(--primary);
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.bulk-assign-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bulk-assign-group input,
+.bulk-assign-group select {
+  width: auto;
+  min-width: 125px;
+  max-width: 170px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+.custom-review-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.18), rgba(16, 185, 129, 0.12));
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Vibrant Tag System (Dark & Light Mode Harmonious) */
+.meta-tag {
+  font-weight: 600;
+}
+
+/* Word Type Tags */
+.tag-type-noun {
+  background: rgba(168, 85, 247, 0.16);
+  color: #d8b4fe;
+  border-color: rgba(168, 85, 247, 0.38);
+}
+.tag-type-verb {
+  background: rgba(6, 182, 212, 0.16);
+  color: #67e8f9;
+  border-color: rgba(6, 182, 212, 0.38);
+}
+.tag-type-adj {
+  background: rgba(251, 113, 133, 0.16);
+  color: #fda4af;
+  border-color: rgba(251, 113, 133, 0.38);
+}
+.tag-type-adv {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.38);
+}
+.tag-type-phrase {
+  background: rgba(99, 102, 241, 0.18);
+  color: #a5b4fc;
+  border-color: rgba(99, 102, 241, 0.4);
+}
+
+/* Topic Palette (6 harmonious distinct colors) */
+.tag-topic-0 {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fdba74;
+  border-color: rgba(249, 115, 22, 0.36);
+}
+.tag-topic-1 {
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+  border-color: rgba(20, 184, 166, 0.36);
+}
+.tag-topic-2 {
+  background: rgba(217, 70, 239, 0.15);
+  color: #f0abfc;
+  border-color: rgba(217, 70, 239, 0.35);
+}
+.tag-topic-3 {
+  background: rgba(244, 114, 182, 0.16);
+  color: #f9a8d4;
+  border-color: rgba(244, 114, 182, 0.36);
+}
+.tag-topic-4 {
+  background: rgba(34, 197, 94, 0.15);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.36);
+}
+.tag-topic-5 {
+  background: rgba(234, 179, 8, 0.16);
+  color: #fde047;
+  border-color: rgba(234, 179, 8, 0.36);
+}
+
+/* Unified Sky-Blue Einheit Pill (Vocab & Grammar) */
+.tag-einheit {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Light Mode Tag Adjustments for High Contrast */
+[data-theme="light"] .tag-type-noun { background: #f3e8ff; color: #7e22ce; border-color: #d8b4fe; }
+[data-theme="light"] .tag-type-verb { background: #cffafe; color: #0e7490; border-color: #67e8f9; }
+[data-theme="light"] .tag-type-adj { background: #ffe4e6; color: #be123c; border-color: #fda4af; }
+[data-theme="light"] .tag-type-adv { background: #fef3c7; color: #b45309; border-color: #fcd34d; }
+[data-theme="light"] .tag-type-phrase { background: #e0e7ff; color: #4338ca; border-color: #a5b4fc; }
+
+[data-theme="light"] .tag-topic-0 { background: #ffedd5; color: #c2410c; border-color: #fdba74; }
+[data-theme="light"] .tag-topic-1 { background: #ccfbf1; color: #0f766e; border-color: #5eead4; }
+[data-theme="light"] .tag-topic-2 { background: #fae8ff; color: #a21caf; border-color: #f0abfc; }
+[data-theme="light"] .tag-topic-3 { background: #fce7f3; color: #be185d; border-color: #f9a8d4; }
+[data-theme="light"] .tag-topic-4 { background: #dcfce7; color: #15803d; border-color: #86efac; }
+[data-theme="light"] .tag-topic-5 { background: #fef9c3; color: #a16207; border-color: #fde047; }
+
+[data-theme="light"] .tag-einheit {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #7dd3fc;
+}
+
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 900px) {
   .form-grid,
@@ -2401,10 +2615,27 @@ input:focus, select:focus, textarea:focus {
   }
   .span-2, .span-3, .span-2-of-4, .span-4-of-4 { grid-column: span 1; }
   .filter-bar {
-    grid-template-columns: 1fr;
+    flex-direction: column;
+    align-items: stretch;
   }
-  .filter-bar input[type="search"] {
-    grid-column: span 1;
+  .filter-bar input[type="search"],
+  .filter-bar select,
+  .filter-bar .btn-select-all {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+  .bulk-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .bulk-assign-group {
+    width: 100%;
+  }
+  .bulk-assign-group input,
+  .bulk-assign-group select {
+    flex: 1;
+    max-width: none;
+    min-width: 0;
   }
   .stats-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));

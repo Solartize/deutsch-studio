@@ -13,6 +13,22 @@
   let bulkParsedItems = [];
   let bulkLastParsedRaw = '';
   let passageParsedItems = [];
+  let selectedVocabIds = new Set();
+  let lastFilteredVocabIds = [];
+
+  function syncVocabSelectionUi() {
+    const $ = App.$;
+    const validIds = new Set(App.appData.vocab.map((v) => v.id));
+    for (const id of selectedVocabIds) {
+      if (!validIds.has(id)) selectedVocabIds.delete(id);
+    }
+    const count = selectedVocabIds.size;
+    $('vocabBulkBar').classList.toggle('hidden', count === 0);
+    $('vocabBulkCount').textContent = `Đã chọn ${count} từ`;
+
+    const allVisibleSelected = lastFilteredVocabIds.length > 0 && lastFilteredVocabIds.every((id) => selectedVocabIds.has(id));
+    $('btnSelectAllVocab').textContent = allVisibleSelected ? '⬜ Bỏ chọn tất cả' : '☑️ Chọn tất cả';
+  }
 
   App.populateTopicSelects = () => {
     const $ = App.$;
@@ -66,6 +82,9 @@
       return true;
     });
 
+    lastFilteredVocabIds = filtered.map((v) => v.id);
+    syncVocabSelectionUi();
+
     const listEl = $('vocabList');
     if (!filtered.length) {
       listEl.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Không có từ vựng nào khớp bộ lọc. Hãy thêm từ mới hoặc bấm <strong>Nạp gói mẫu A1</strong>!</div>`;
@@ -76,23 +95,29 @@
       const ac = App.articleClass(v.article);
       const artBadge = v.article ? `<span class="art-pill art-${ac}">${App.escapeHtml(v.article)}</span>` : '';
       const speakPhrase = (v.article && v.article !== 'Plural' ? `${v.article} ` : '') + v.word;
+      const isSelected = selectedVocabIds.has(v.id);
+      const typeCls = App.getWordTypeClass(v.type);
+      const topicCls = App.getTopicColorClass(v.topic);
       return `
-        <article class="vocab-card border-${ac} ${v.status === 'mastered' ? 'is-mastered' : ''}">
+        <article class="vocab-card border-${ac} ${v.status === 'mastered' ? 'is-mastered' : ''} ${isSelected ? 'is-selected' : ''}" data-vocab-card="${v.id}">
           <div class="vocab-card-top">
-            <div>
-              <div class="vocab-word-line">
-                ${artBadge}
-                <span class="vocab-word-text">${App.escapeHtml(v.word)}</span>
+            <div class="card-select-wrap">
+              <input type="checkbox" class="card-select-cb" data-select-vocab="${v.id}" ${isSelected ? 'checked' : ''} aria-label="Chọn từ ${App.escapeHtml(v.word)}" />
+              <div>
+                <div class="vocab-word-line">
+                  ${artBadge}
+                  <span class="vocab-word-text">${App.escapeHtml(v.word)}</span>
+                </div>
+                ${v.plural && v.plural !== '-' ? `<div class="vocab-plural">Pl.: ${App.escapeHtml(v.plural)}</div>` : ''}
               </div>
-              ${v.plural && v.plural !== '-' ? `<div class="vocab-plural">Pl.: ${App.escapeHtml(v.plural)}</div>` : ''}
             </div>
             <button type="button" class="icon-btn" data-speak="${App.escapeHtml(speakPhrase)}" title="Nghe phát âm tiếng Đức">🔊</button>
           </div>
           <div class="vocab-meaning">${App.escapeHtml(v.meaning)}</div>
           <div class="vocab-meta">
-            <span class="meta-tag">${App.escapeHtml(v.type)}</span>
-            <span class="meta-tag">${App.escapeHtml(v.topic)}</span>
-            <span class="meta-tag">${App.escapeHtml(v.einheit)}</span>
+            <span class="meta-tag ${typeCls}">${App.escapeHtml(v.type)}</span>
+            <span class="meta-tag ${topicCls}">${App.escapeHtml(v.topic)}</span>
+            <span class="tag-einheit">${App.escapeHtml(v.einheit)}</span>
             ${v.wrongCount > 0 ? `<span class="meta-tag tag-wrong">Sai ${v.wrongCount} lần</span>` : ''}
             ${v.hard ? `<span class="meta-tag tag-hard">★ Khó nhớ</span>` : ''}
           </div>
@@ -393,6 +418,112 @@ Trả về JSON duy nhất với các khóa:
     });
 
     // Vocab List Delegation
+    $('vocabList').addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-select-vocab]');
+      if (!cb) return;
+      const id = cb.dataset.selectVocab;
+      if (cb.checked) selectedVocabIds.add(id);
+      else selectedVocabIds.delete(id);
+      const card = cb.closest('.vocab-card');
+      if (card) card.classList.toggle('is-selected', cb.checked);
+      syncVocabSelectionUi();
+    });
+
+    $('btnSelectAllVocab').addEventListener('click', () => {
+      if (!lastFilteredVocabIds.length) return;
+      const allSelected = lastFilteredVocabIds.every((id) => selectedVocabIds.has(id));
+      if (allSelected) {
+        lastFilteredVocabIds.forEach((id) => selectedVocabIds.delete(id));
+      } else {
+        lastFilteredVocabIds.forEach((id) => selectedVocabIds.add(id));
+      }
+      App.renderVocabTab();
+    });
+
+    $('btnBulkAssignTopic').addEventListener('click', () => {
+      const topic = $('bulkAssignTopic').value.trim();
+      if (!topic) {
+        App.toast('Hãy nhập hoặc chọn tên Chủ đề muốn gán.', 'warn');
+        $('bulkAssignTopic').focus();
+        return;
+      }
+      if (!App.appData.topics.includes(topic)) {
+        App.appData.topics.push(topic);
+      }
+      let updated = 0;
+      App.appData.vocab.forEach((v) => {
+        if (selectedVocabIds.has(v.id)) {
+          v.topic = topic;
+          updated++;
+        }
+      });
+      if (updated) {
+        App.saveData();
+        App.renderVocabTab();
+        $('bulkAssignTopic').value = '';
+        App.toast(`Đã gán chủ đề "${topic}" cho ${updated} từ!`, 'success');
+      }
+    });
+
+    $('btnBulkAssignVocabEinheit').addEventListener('click', () => {
+      const einheit = $('bulkAssignVocabEinheit').value;
+      let updated = 0;
+      App.appData.vocab.forEach((v) => {
+        if (selectedVocabIds.has(v.id)) {
+          v.einheit = einheit;
+          updated++;
+        }
+      });
+      if (updated) {
+        App.saveData();
+        App.renderVocabTab();
+        App.toast(`Đã gán ${einheit} cho ${updated} từ!`, 'success');
+      }
+    });
+
+    $('btnBulkReviewSelected').addEventListener('click', () => {
+      const ids = [...selectedVocabIds];
+      if (!ids.length) return;
+      App.setCustomReviewIds(ids);
+      App.switchTab('review-vocab');
+      App.toast(`Đang ôn tập ${ids.length} từ vừa chọn!`, 'info');
+    });
+
+    $('btnBulkMasterVocab').addEventListener('click', () => {
+      let updated = 0;
+      App.appData.vocab.forEach((v) => {
+        if (selectedVocabIds.has(v.id)) {
+          v.status = 'mastered';
+          v.nextReview = 0;
+          updated++;
+        }
+      });
+      if (updated) {
+        App.saveData();
+        App.renderVocabTab();
+        App.renderReviewVocabStats();
+        App.toast(`Đã đánh dấu Đã thuộc cho ${updated} từ!`, 'success');
+      }
+    });
+
+    $('btnBulkDeleteVocab').addEventListener('click', () => {
+      const count = selectedVocabIds.size;
+      if (!count) return;
+      if (confirm(`Bạn có chắc muốn xóa ${count} từ vựng đã chọn không?`)) {
+        App.appData.vocab = App.appData.vocab.filter((v) => !selectedVocabIds.has(v.id));
+        selectedVocabIds.clear();
+        App.saveData();
+        App.renderVocabTab();
+        App.renderReviewVocabStats();
+        App.toast(`Đã xóa ${count} từ vựng.`, 'info');
+      }
+    });
+
+    $('btnBulkClearVocab').addEventListener('click', () => {
+      selectedVocabIds.clear();
+      App.renderVocabTab();
+    });
+
     $('vocabList').addEventListener('click', (e) => {
       const speakBtn = e.target.closest('[data-speak]');
       if (speakBtn) {

@@ -11,6 +11,7 @@
   const App = (window.DeutschApp = window.DeutschApp || {});
 
   let activeReviewMode = 'flashcard';
+  let customReviewIds = null; // null | Set<string>
   let flashcardQueue = [];
   let flashcardIndex = 0;
   let quizDirection = 'de-vi';
@@ -54,8 +55,38 @@
     ended: false
   };
 
+  App.setCustomReviewIds = (ids) => {
+    if (Array.isArray(ids) && ids.length) {
+      customReviewIds = new Set(ids);
+    } else {
+      customReviewIds = null;
+    }
+    updateCustomReviewBanner();
+  };
+
+  function updateCustomReviewBanner() {
+    const $ = App.$;
+    const banner = $('customReviewBanner');
+    if (!banner) return;
+    if (customReviewIds && customReviewIds.size > 0) {
+      const existingCount = App.appData.vocab.filter((v) => customReviewIds.has(v.id)).length;
+      if (existingCount === 0) {
+        customReviewIds = null;
+        banner.classList.add('hidden');
+        return;
+      }
+      $('customReviewText').textContent = `🎯 Đang ôn theo nhóm từ tự chọn (${existingCount} từ)`;
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
   App.getReviewPool = () => {
     const $ = App.$;
+    if (customReviewIds && customReviewIds.size > 0) {
+      return App.appData.vocab.filter((v) => customReviewIds.has(v.id));
+    }
     const scope = $('reviewScopeFilter').value;
     const einheit = $('reviewEinheitFilter').value;
     return App.appData.vocab.filter((v) => {
@@ -86,6 +117,7 @@
   };
 
   App.initActiveReviewMode = () => {
+    updateCustomReviewBanner();
     App.renderReviewVocabStats();
     App.stopSpeedTimer();
     if (activeReviewMode === 'flashcard') initFlashcardMode();
@@ -135,7 +167,7 @@
         <div class="flashcard-scene" id="fcScene">
           <div class="flashcard-inner">
             <div class="flashcard-face flashcard-front">
-              <span class="meta-tag">${App.escapeHtml(v.type)}</span>
+              <span class="meta-tag ${App.getWordTypeClass(v.type)}">${App.escapeHtml(v.type)}</span>
               <div class="fc-word">${App.escapeHtml(v.word)}</div>
               <button type="button" class="btn btn-secondary btn-sm" id="fcSpeakFront">🔊 Nghe phát âm (de-DE)</button>
               <span class="muted small">Click thẻ hoặc nhấn phím Space để lật mặt sau</span>
@@ -295,13 +327,16 @@
 
   function renderSpeedStartScreen() {
     const $ = App.$;
-    const nouns = App.getReviewPool().filter((v) => ['der', 'die', 'das'].includes(v.article));
-    const fallbackNouns = App.appData.vocab.filter((v) => ['der', 'die', 'das'].includes(v.article));
+    const pool = App.getReviewPool();
+    const nouns = pool.filter((v) => ['der', 'die', 'das'].includes(v.article));
+    const fallbackNouns = customReviewIds
+      ? nouns
+      : App.appData.vocab.filter((v) => ['der', 'die', 'das'].includes(v.article));
     const usable = nouns.length ? nouns : fallbackNouns;
     const container = $('speedContainer');
 
     if (!usable.length) {
-      container.innerHTML = `<div class="empty-state">Cần ít nhất 1 danh từ có mạo từ <strong>der / die / das</strong> để chơi Speed Test.</div>`;
+      container.innerHTML = `<div class="empty-state">${customReviewIds ? 'Nhóm từ bạn chọn không có danh từ nào mang mạo từ <strong>der / die / das</strong> để chơi Speed Test.' : 'Cần ít nhất 1 danh từ có mạo từ <strong>der / die / das</strong> để chơi Speed Test.'}</div>`;
       return;
     }
 
@@ -538,9 +573,9 @@
     container.innerHTML = `
       <div class="written-card">
         <div class="written-meta-row">
-          <span class="meta-tag">${App.escapeHtml(item.type)}</span>
-          <span class="meta-tag">${App.escapeHtml(item.einheit)}</span>
-          <span class="meta-tag">${App.escapeHtml(item.topic)}</span>
+          <span class="meta-tag ${App.getWordTypeClass(item.type)}">${App.escapeHtml(item.type)}</span>
+          <span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>
+          <span class="meta-tag ${App.getTopicColorClass(item.topic)}">${App.escapeHtml(item.topic)}</span>
         </div>
         <div class="written-prompt">${App.escapeHtml(promptText)}</div>
         ${!isViDe ? `<button type="button" class="btn btn-ghost btn-xs" id="writtenSpeakPrompt">🔊 Nghe phát âm (de-DE)</button>` : ''}
@@ -734,8 +769,8 @@
     container.innerHTML = `
       <div class="written-card">
         <div class="written-meta-row">
-          <span class="meta-tag">${App.escapeHtml(item.type)}</span>
-          <span class="meta-tag">${App.escapeHtml(item.einheit)}</span>
+          <span class="meta-tag ${App.getWordTypeClass(item.type)}">${App.escapeHtml(item.type)}</span>
+          <span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>
           <span class="meta-tag">🎧 Nghe &amp; gõ tiếng Đức</span>
         </div>
 
@@ -997,6 +1032,12 @@
       if (!dictationState.queue.length || dictationState.ended) return;
       dictationState.ended = true;
       renderSessionSummary('dictationContainer', 'Tổng kết phiên Nghe điền', dictationState, initDictationMode);
+    });
+
+    $('btnExitCustomReview').addEventListener('click', () => {
+      App.setCustomReviewIds(null);
+      App.initActiveReviewMode();
+      App.toast('Đã thoát chế độ ôn nhóm từ tự chọn.', 'info');
     });
   };
 })();

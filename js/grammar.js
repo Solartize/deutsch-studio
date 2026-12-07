@@ -12,10 +12,26 @@
 
   let hideAllFormulas = false;
   let maskedGrammarIds = new Set();
+  let selectedGrammarIds = new Set();
+  let lastFilteredGrammarIds = [];
   let selectedReviewGrammarId = '';
   let translationMode = 'type';
   let lastFocusedTransInput = null;
   let chipStates = {};
+
+  function syncGrammarSelectionUi() {
+    const $ = App.$;
+    const validIds = new Set(App.appData.grammar.map((g) => g.id));
+    for (const id of selectedGrammarIds) {
+      if (!validIds.has(id)) selectedGrammarIds.delete(id);
+    }
+    const count = selectedGrammarIds.size;
+    $('grammarBulkBar').classList.toggle('hidden', count === 0);
+    $('grammarBulkCount').textContent = `Đã chọn ${count} cấu trúc`;
+
+    const allVisibleSelected = lastFilteredGrammarIds.length > 0 && lastFilteredGrammarIds.every((id) => selectedGrammarIds.has(id));
+    $('btnSelectAllGrammar').textContent = allVisibleSelected ? '⬜ Bỏ chọn tất cả' : '☑️ Chọn tất cả';
+  }
 
   // ==================== TAB 4: GRAMMAR BANK ====================
   App.renderGrammarTab = () => {
@@ -42,6 +58,9 @@
       return true;
     });
 
+    lastFilteredGrammarIds = filtered.map((g) => g.id);
+    syncGrammarSelectionUi();
+
     const listEl = $('grammarList');
     if (!filtered.length) {
       listEl.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Chưa có cấu trúc ngữ pháp phù hợp.</div>`;
@@ -50,16 +69,20 @@
 
     listEl.innerHTML = filtered.map((g) => {
       const isMasked = hideAllFormulas || maskedGrammarIds.has(g.id);
+      const isSelected = selectedGrammarIds.has(g.id);
       const examplesHtml = (g.examples || []).map((ex) => {
         const germanPart = ex.split(/\s+[—–-]\s+/)[0].trim();
         return `<li>${App.escapeHtml(ex)}<button type="button" class="btn-speak-inline" data-speak-grammar="${App.escapeHtml(germanPart)}" title="Nghe phát âm tiếng Đức">🔊</button></li>`;
       }).join('');
       return `
-        <article class="grammar-card ${g.mastered ? 'is-mastered' : ''}">
+        <article class="grammar-card ${g.mastered ? 'is-mastered' : ''} ${isSelected ? 'is-selected' : ''}" data-grammar-card="${g.id}">
           <div class="grammar-card-head">
-            <div>
-              <span class="pill-tag">${App.escapeHtml(g.einheit)}</span>
-              <h3>${App.escapeHtml(g.title)}</h3>
+            <div class="card-select-wrap">
+              <input type="checkbox" class="card-select-cb" data-select-grammar="${g.id}" ${isSelected ? 'checked' : ''} aria-label="Chọn cấu trúc ${App.escapeHtml(g.title)}" />
+              <div>
+                <span class="tag-einheit">${App.escapeHtml(g.einheit)}</span>
+                <h3>${App.escapeHtml(g.title)}</h3>
+              </div>
             </div>
             <div style="display:flex; gap:4px;">
               <button type="button" class="icon-btn" data-gaction="toggle-mask" data-id="${g.id}" title="Ẩn/Hiện công thức">
@@ -468,6 +491,76 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
     $('grammarSearch').addEventListener('input', App.renderGrammarTab);
     ['filterGrammarEinheit', 'filterGrammarStatus'].forEach((id) => {
       $(id).addEventListener('change', App.renderGrammarTab);
+    });
+
+    $('grammarList').addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-select-grammar]');
+      if (!cb) return;
+      const id = cb.dataset.selectGrammar;
+      if (cb.checked) selectedGrammarIds.add(id);
+      else selectedGrammarIds.delete(id);
+      const card = cb.closest('.grammar-card');
+      if (card) card.classList.toggle('is-selected', cb.checked);
+      syncGrammarSelectionUi();
+    });
+
+    $('btnSelectAllGrammar').addEventListener('click', () => {
+      if (!lastFilteredGrammarIds.length) return;
+      const allSelected = lastFilteredGrammarIds.every((id) => selectedGrammarIds.has(id));
+      if (allSelected) {
+        lastFilteredGrammarIds.forEach((id) => selectedGrammarIds.delete(id));
+      } else {
+        lastFilteredGrammarIds.forEach((id) => selectedGrammarIds.add(id));
+      }
+      App.renderGrammarTab();
+    });
+
+    $('btnBulkAssignGrammarEinheit').addEventListener('click', () => {
+      const einheit = $('bulkAssignGrammarEinheit').value;
+      let updated = 0;
+      App.appData.grammar.forEach((g) => {
+        if (selectedGrammarIds.has(g.id)) {
+          g.einheit = einheit;
+          updated++;
+        }
+      });
+      if (updated) {
+        App.saveData();
+        App.renderGrammarTab();
+        App.toast(`Đã gán ${einheit} cho ${updated} cấu trúc!`, 'success');
+      }
+    });
+
+    $('btnBulkMasterGrammar').addEventListener('click', () => {
+      let updated = 0;
+      App.appData.grammar.forEach((g) => {
+        if (selectedGrammarIds.has(g.id)) {
+          g.mastered = true;
+          updated++;
+        }
+      });
+      if (updated) {
+        App.saveData();
+        App.renderGrammarTab();
+        App.toast(`Đã đánh dấu Đã thuộc cho ${updated} cấu trúc!`, 'success');
+      }
+    });
+
+    $('btnBulkDeleteGrammar').addEventListener('click', () => {
+      const count = selectedGrammarIds.size;
+      if (!count) return;
+      if (confirm(`Bạn có chắc muốn xóa ${count} cấu trúc ngữ pháp đã chọn không?`)) {
+        App.appData.grammar = App.appData.grammar.filter((g) => !selectedGrammarIds.has(g.id));
+        selectedGrammarIds.clear();
+        App.saveData();
+        App.renderGrammarTab();
+        App.toast(`Đã xóa ${count} cấu trúc ngữ pháp.`, 'info');
+      }
+    });
+
+    $('btnBulkClearGrammar').addEventListener('click', () => {
+      selectedGrammarIds.clear();
+      App.renderGrammarTab();
     });
 
     $('grammarList').addEventListener('click', (e) => {

@@ -141,6 +141,24 @@
     return 'none';
   };
 
+  App.getWordTypeClass = (type) => {
+    if (type === 'Danh từ') return 'tag-type-noun';
+    if (type === 'Động từ') return 'tag-type-verb';
+    if (type === 'Tính từ') return 'tag-type-adj';
+    if (type === 'Trạng từ') return 'tag-type-adv';
+    if (type === 'Cụm từ') return 'tag-type-phrase';
+    return '';
+  };
+
+  App.getTopicColorClass = (topic) => {
+    const str = String(topic || '');
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+    }
+    return `tag-topic-${hash % 6}`;
+  };
+
   App.createVocabEntry = (raw) => {
     return {
       id: raw.id || App.uid('v'),

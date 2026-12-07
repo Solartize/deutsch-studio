@@ -263,6 +263,45 @@
             <option value="wrong">Hay sai</option>
             <option value="hard">Khó nhớ</option>
           </select>
+          <button type="button" class="btn btn-secondary btn-sm btn-select-all" id="btnSelectAllVocab">☑️ Chọn tất cả</button>
+        </div>
+
+        <!-- Bulk Action Bar (Vocab) -->
+        <div id="vocabBulkBar" class="bulk-bar hidden">
+          <div class="bulk-bar-left">
+            <span id="vocabBulkCount" class="bulk-count">Đã chọn 0 từ</span>
+            <div class="bulk-assign-group">
+              <input type="text" id="bulkAssignTopic" list="topicDatalist" placeholder="Chủ đề..." autocomplete="off" />
+              <button type="button" class="btn btn-secondary btn-xs" id="btnBulkAssignTopic">Gán chủ đề</button>
+            </div>
+            <div class="bulk-assign-group">
+              <select id="bulkAssignVocabEinheit" aria-label="Chọn bài để gán">
+                <option value="Einheit 1">Einheit 1</option>
+                <option value="Einheit 2">Einheit 2</option>
+                <option value="Einheit 3">Einheit 3</option>
+                <option value="Einheit 4" selected>Einheit 4</option>
+                <option value="Einheit 5">Einheit 5</option>
+                <option value="Einheit 6">Einheit 6</option>
+                <option value="Einheit 7">Einheit 7</option>
+                <option value="Einheit 8">Einheit 8</option>
+                <option value="Einheit 9">Einheit 9</option>
+                <option value="Einheit 10">Einheit 10</option>
+                <option value="Einheit 11">Einheit 11</option>
+                <option value="Einheit 12">Einheit 12</option>
+                <option value="Einheit 13">Einheit 13</option>
+                <option value="Einheit 14">Einheit 14</option>
+                <option value="Einheit 15">Einheit 15</option>
+                <option value="Einheit 16">Einheit 16</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnBulkAssignVocabEinheit">Gán Bài</button>
+            </div>
+          </div>
+          <div class="bulk-bar-actions">
+            <button type="button" class="btn btn-primary btn-xs" id="btnBulkReviewSelected">⚡ Ôn tập các từ đã chọn</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btnBulkMasterVocab">✅ Đánh dấu Đã thuộc</button>
+            <button type="button" class="btn btn-danger-ghost btn-xs" id="btnBulkDeleteVocab">🗑️ Xóa đã chọn</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnBulkClearVocab">Bỏ chọn</button>
+          </div>
         </div>
 
         <div id="vocabList" class="vocab-grid"></div>
@@ -332,6 +371,12 @@
               <option value="Einheit 16">Einheit 16</option>
             </select>
           </div>
+        </div>
+
+        <!-- Custom Selected Words Banner -->
+        <div id="customReviewBanner" class="custom-review-banner hidden">
+          <span id="customReviewText">🎯 Đang ôn theo nhóm từ tự chọn (0 từ)</span>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnExitCustomReview">✕ Thoát chế độ chọn riêng</button>
         </div>
 
         <!-- MODE 1: FLASHCARD -->
@@ -570,6 +615,40 @@
             <option value="unmastered">Chưa thuộc</option>
             <option value="mastered">Đã thuộc</option>
           </select>
+          <button type="button" class="btn btn-secondary btn-sm btn-select-all" id="btnSelectAllGrammar">☑️ Chọn tất cả</button>
+        </div>
+
+        <!-- Bulk Action Bar (Grammar) -->
+        <div id="grammarBulkBar" class="bulk-bar hidden">
+          <div class="bulk-bar-left">
+            <span id="grammarBulkCount" class="bulk-count">Đã chọn 0 cấu trúc</span>
+            <div class="bulk-assign-group">
+              <select id="bulkAssignGrammarEinheit" aria-label="Chọn bài để gán cho ngữ pháp">
+                <option value="Einheit 1">Einheit 1</option>
+                <option value="Einheit 2">Einheit 2</option>
+                <option value="Einheit 3">Einheit 3</option>
+                <option value="Einheit 4" selected>Einheit 4</option>
+                <option value="Einheit 5">Einheit 5</option>
+                <option value="Einheit 6">Einheit 6</option>
+                <option value="Einheit 7">Einheit 7</option>
+                <option value="Einheit 8">Einheit 8</option>
+                <option value="Einheit 9">Einheit 9</option>
+                <option value="Einheit 10">Einheit 10</option>
+                <option value="Einheit 11">Einheit 11</option>
+                <option value="Einheit 12">Einheit 12</option>
+                <option value="Einheit 13">Einheit 13</option>
+                <option value="Einheit 14">Einheit 14</option>
+                <option value="Einheit 15">Einheit 15</option>
+                <option value="Einheit 16">Einheit 16</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnBulkAssignGrammarEinheit">Gán Bài</button>
+            </div>
+          </div>
+          <div class="bulk-bar-actions">
+            <button type="button" class="btn btn-secondary btn-xs" id="btnBulkMasterGrammar">✅ Đánh dấu Đã thuộc</button>
+            <button type="button" class="btn btn-danger-ghost btn-xs" id="btnBulkDeleteGrammar">🗑️ Xóa đã chọn</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btnBulkClearGrammar">Bỏ chọn</button>
+          </div>
         </div>
 
         <div id="grammarList" class="grammar-grid"></div>
@@ -593,7 +672,7 @@
           <div class="subcard">
             <div class="subcard-header">
               <div>
-                <span class="pill-tag" id="rgEinheitBadge">Einheit 1</span>
+                <span class="tag-einheit" id="rgEinheitBadge">Einheit 1</span>
                 <h3 id="rgTitle">Tên cấu trúc</h3>
               </div>
               <span class="step-label">Phần 1 • Nhớ lại công thức</span>
