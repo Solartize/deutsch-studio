@@ -28,6 +28,32 @@
     total: 0
   };
 
+  let writtenDirection = 'vi-de';
+  let writtenAutoUmlaut = true;
+  let writtenState = {
+    queue: [],
+    index: 0,
+    answered: 0,
+    correct: 0,
+    checked: false,
+    lastCorrect: false,
+    prevStatus: 'new',
+    ended: false
+  };
+
+  let dictationAutoUmlaut = true;
+  let dictationShiftStandalone = false;
+  let dictationState = {
+    queue: [],
+    index: 0,
+    answered: 0,
+    correct: 0,
+    checked: false,
+    lastCorrect: false,
+    prevStatus: 'new',
+    ended: false
+  };
+
   App.getReviewPool = () => {
     const $ = App.$;
     const scope = $('reviewScopeFilter').value;
@@ -65,6 +91,8 @@
     if (activeReviewMode === 'flashcard') initFlashcardMode();
     else if (activeReviewMode === 'quiz') initQuizMode();
     else if (activeReviewMode === 'speed') renderSpeedStartScreen();
+    else if (activeReviewMode === 'written') initWrittenMode();
+    else if (activeReviewMode === 'dictation') initDictationMode();
   };
 
   // --- Mode 1: Flashcard ---
@@ -395,6 +423,492 @@
     }, 850);
   }
 
+  // ==================== SHARED HELPERS FOR WRITTEN & DICTATION ====================
+  function getFullGermanPhrase(v) {
+    if (['der', 'die', 'das'].includes(v.article)) return `${v.article} ${v.word}`;
+    if (v.article === 'Plural') return `die ${v.word}`;
+    return v.word;
+  }
+
+  function isGermanAnswerMatch(userRaw, item) {
+    const u = App.normalizeGermanAnswer(userRaw);
+    if (!u) return false;
+    if (['der', 'die', 'das'].includes(item.article)) {
+      return u === App.normalizeGermanAnswer(`${item.article} ${item.word}`);
+    }
+    if (item.article === 'Plural') {
+      return u === App.normalizeGermanAnswer(`die ${item.word}`) || u === App.normalizeGermanAnswer(item.word);
+    }
+    return u === App.normalizeGermanAnswer(item.word);
+  }
+
+  function isVietnameseAnswerMatch(userRaw, item) {
+    const u = App.normalizeGermanAnswer(userRaw);
+    if (!u) return false;
+    const full = App.normalizeGermanAnswer(item.meaning);
+    if (u === full) return true;
+    const variants = item.meaning.split(/[\/,;]+/).map((s) => App.normalizeGermanAnswer(s)).filter(Boolean);
+    return variants.includes(u);
+  }
+
+  function buildLetterHint(phrase) {
+    return phrase.split(/\s+/).map((word) => {
+      const chars = Array.from(word);
+      if (chars.length <= 1) return chars[0] || '';
+      return chars[0] + ' ' + chars.slice(1).map(() => '_').join(' ');
+    }).join('   ');
+  }
+
+  function renderSessionSummary(containerId, title, state, onRestart) {
+    const pct = state.answered ? Math.round((state.correct / state.answered) * 100) : 0;
+    const container = App.$(containerId);
+    container.innerHTML = `
+      <div class="session-summary-card">
+        <h3>🏁 ${App.escapeHtml(title)}</h3>
+        <div class="summary-grid">
+          <div class="summary-box">
+            <div class="stat-label">Đã làm</div>
+            <div class="stat-value">${state.answered}</div>
+          </div>
+          <div class="summary-box stat-success">
+            <div class="stat-label">Số câu đúng</div>
+            <div class="stat-value">${state.correct}</div>
+          </div>
+          <div class="summary-box stat-info">
+            <div class="stat-label">Chính xác</div>
+            <div class="stat-value">${pct}%</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="${containerId}_restart">🔄 Bắt đầu phiên mới</button>
+      </div>
+    `;
+    App.$(`${containerId}_restart`).addEventListener('click', onRestart);
+  }
+
+  // --- Mode 4: Written (Tự luận) ---
+  function initWrittenMode() {
+    const pool = App.getReviewPool();
+    const source = pool.length ? pool : App.appData.vocab;
+    writtenState = {
+      queue: [...source].sort(() => Math.random() - 0.5),
+      index: 0,
+      answered: 0,
+      correct: 0,
+      checked: false,
+      lastCorrect: false,
+      prevStatus: 'new',
+      ended: false
+    };
+    renderWrittenQuestion();
+  }
+
+  function updateWrittenProgress() {
+    const total = writtenState.queue.length;
+    const currentNum = total ? Math.min(writtenState.index + 1, total) : 0;
+    App.$('writtenProgressText').textContent = `Câu ${currentNum} / ${total} • Đúng: ${writtenState.correct}`;
+  }
+
+  function renderWrittenQuestion() {
+    const $ = App.$;
+    const container = $('writtenContainer');
+    updateWrittenProgress();
+
+    if (!writtenState.queue.length) {
+      container.innerHTML = `<div class="empty-state">Chưa có từ vựng nào để luyện Tự luận. Hãy thêm từ ở Tab <strong>Kho Từ Vựng</strong>!</div>`;
+      return;
+    }
+
+    if (writtenState.ended || writtenState.index >= writtenState.queue.length) {
+      writtenState.ended = true;
+      renderSessionSummary('writtenContainer', 'Tổng kết phiên Tự luận', writtenState, initWrittenMode);
+      return;
+    }
+
+    const item = writtenState.queue[writtenState.index];
+    writtenState.checked = false;
+    writtenState.lastCorrect = false;
+
+    const isViDe = writtenDirection === 'vi-de';
+    const fullDe = getFullGermanPhrase(item);
+    const promptText = isViDe ? item.meaning : fullDe;
+    const placeholder = isViDe
+      ? (['der', 'die', 'das'].includes(item.article) ? 'Nhập mạo từ + từ tiếng Đức (VD: der Apfel)...' : 'Nhập từ tiếng Đức...')
+      : 'Nhập nghĩa tiếng Việt...';
+
+    container.innerHTML = `
+      <div class="written-card">
+        <div class="written-meta-row">
+          <span class="meta-tag">${App.escapeHtml(item.type)}</span>
+          <span class="meta-tag">${App.escapeHtml(item.einheit)}</span>
+          <span class="meta-tag">${App.escapeHtml(item.topic)}</span>
+        </div>
+        <div class="written-prompt">${App.escapeHtml(promptText)}</div>
+        ${!isViDe ? `<button type="button" class="btn btn-ghost btn-xs" id="writtenSpeakPrompt">🔊 Nghe phát âm (de-DE)</button>` : ''}
+
+        <div class="written-input-wrap">
+          <input type="text" id="writtenInput" class="written-input" placeholder="${App.escapeHtml(placeholder)}" autocomplete="off" spellcheck="false" />
+          ${isViDe ? `
+            <div class="written-tools-row">
+              <label class="switch-label">
+                <input type="checkbox" id="toggleWrittenAutoUmlaut" ${writtenAutoUmlaut ? 'checked' : ''} />
+                <span>Tự chuyển ae/oe/ue/ss</span>
+              </label>
+              <div class="umlaut-bar" id="writtenUmlautBar">
+                <button type="button" data-char="ä">ä</button>
+                <button type="button" data-char="ö">ö</button>
+                <button type="button" data-char="ü">ü</button>
+                <button type="button" data-char="ß">ß</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="written-actions" id="writtenActions">
+          <button type="button" class="btn btn-primary" id="btnWrittenCheck">✅ Kiểm tra (Enter)</button>
+        </div>
+        <div id="writtenFeedback" class="written-feedback hidden"></div>
+      </div>
+    `;
+
+    const inp = $('writtenInput');
+    inp.focus();
+
+    if (!isViDe) {
+      $('writtenSpeakPrompt').addEventListener('click', () => App.speakGerman(fullDe));
+    } else {
+      $('toggleWrittenAutoUmlaut').addEventListener('change', (e) => {
+        writtenAutoUmlaut = e.target.checked;
+      });
+      $('writtenUmlautBar').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-char]');
+        if (!btn || inp.readOnly) return;
+        App.insertCharAtCursor(inp, btn.dataset.char);
+      });
+      inp.addEventListener('input', () => {
+        if (!inp.readOnly) App.applyAutoUmlaut(inp, writtenAutoUmlaut);
+      });
+    }
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!writtenState.checked) checkWrittenAnswer();
+        else nextWrittenQuestion();
+      }
+    });
+
+    $('btnWrittenCheck').addEventListener('click', checkWrittenAnswer);
+  }
+
+  function checkWrittenAnswer() {
+    if (writtenState.checked) return;
+    const $ = App.$;
+    const item = writtenState.queue[writtenState.index];
+    const inp = $('writtenInput');
+    const userAns = inp.value.trim();
+    if (!userAns) {
+      App.toast('Hãy nhập đáp án trước khi kiểm tra.', 'warn');
+      inp.focus();
+      return;
+    }
+
+    const isViDe = writtenDirection === 'vi-de';
+    const isCorrect = isViDe ? isGermanAnswerMatch(userAns, item) : isVietnameseAnswerMatch(userAns, item);
+    const fullDe = getFullGermanPhrase(item);
+
+    writtenState.checked = true;
+    writtenState.lastCorrect = isCorrect;
+    writtenState.answered++;
+    writtenState.prevStatus = item.status;
+
+    inp.readOnly = true;
+    inp.classList.add(isCorrect ? 'is-correct' : 'is-wrong');
+
+    if (isCorrect) {
+      writtenState.correct++;
+      if (item.status !== 'mastered') {
+        item.status = 'scheduled';
+        item.nextReview = Date.now() + App.TWO_DAYS_MS;
+      }
+    } else {
+      item.wrongCount = (item.wrongCount || 0) + 1;
+      item.status = 'due';
+    }
+
+    App.saveData();
+    App.renderReviewVocabStats();
+    updateWrittenProgress();
+    App.speakGerman(fullDe);
+
+    const ac = App.articleClass(item.article);
+    const artBadge = item.article ? `<span class="art-pill art-${ac}">${App.escapeHtml(item.article)}</span> ` : '';
+    const fb = $('writtenFeedback');
+    fb.classList.remove('hidden', 'ok', 'err');
+    fb.classList.add(isCorrect ? 'ok' : 'err');
+    fb.innerHTML = `
+      <div style="font-weight: 700; margin-bottom: 6px; color: ${isCorrect ? 'var(--success)' : 'var(--danger)'};">
+        ${isCorrect ? '✅ Chính xác!' : '❌ Chưa chính xác!'}
+      </div>
+      <div>
+        <strong>Đáp án chuẩn:</strong> ${artBadge}<strong>${App.escapeHtml(item.word)}</strong>
+        ${item.plural && item.plural !== '-' ? `<span class="muted"> (Pl.: ${App.escapeHtml(item.plural)})</span>` : ''}
+        — ${App.escapeHtml(item.meaning)}
+      </div>
+      ${item.note ? `<div class="muted small" style="margin-top: 4px;">💡 ${App.escapeHtml(item.note)}</div>` : ''}
+    `;
+
+    const actions = $('writtenActions');
+    actions.innerHTML = `
+      ${!isCorrect ? `<button type="button" class="btn btn-override-correct" id="btnWrittenOverride">✅ Tôi làm đúng</button>` : ''}
+      <button type="button" class="btn btn-primary" id="btnWrittenNext">Câu tiếp theo → (Enter)</button>
+    `;
+
+    if (!isCorrect) {
+      $('btnWrittenOverride').addEventListener('click', () => {
+        writtenState.correct++;
+        item.wrongCount = Math.max(0, (item.wrongCount || 0) - 1);
+        if (writtenState.prevStatus === 'mastered') {
+          item.status = 'mastered';
+        } else {
+          item.status = 'scheduled';
+          item.nextReview = Date.now() + App.TWO_DAYS_MS;
+        }
+        App.saveData();
+        App.renderReviewVocabStats();
+        App.toast('Đã ghi nhận câu này là ĐÚNG!', 'success');
+        nextWrittenQuestion();
+      });
+    }
+    $('btnWrittenNext').addEventListener('click', nextWrittenQuestion);
+  }
+
+  function nextWrittenQuestion() {
+    writtenState.index++;
+    renderWrittenQuestion();
+  }
+
+  // --- Mode 5: Dictation (Nghe điền) ---
+  function initDictationMode() {
+    const pool = App.getReviewPool();
+    const source = pool.length ? pool : App.appData.vocab;
+    dictationState = {
+      queue: [...source].sort(() => Math.random() - 0.5),
+      index: 0,
+      answered: 0,
+      correct: 0,
+      checked: false,
+      lastCorrect: false,
+      prevStatus: 'new',
+      ended: false
+    };
+    renderDictationQuestion();
+  }
+
+  function updateDictationProgress() {
+    const total = dictationState.queue.length;
+    const currentNum = total ? Math.min(dictationState.index + 1, total) : 0;
+    App.$('dictationProgressText').textContent = `Câu ${currentNum} / ${total} • Đúng: ${dictationState.correct}`;
+  }
+
+  function renderDictationQuestion() {
+    const $ = App.$;
+    const container = $('dictationContainer');
+    updateDictationProgress();
+
+    if (!dictationState.queue.length) {
+      container.innerHTML = `<div class="empty-state">Chưa có từ vựng nào để luyện Nghe điền. Hãy thêm từ ở Tab <strong>Kho Từ Vựng</strong>!</div>`;
+      return;
+    }
+
+    if (dictationState.ended || dictationState.index >= dictationState.queue.length) {
+      dictationState.ended = true;
+      renderSessionSummary('dictationContainer', 'Tổng kết phiên Nghe điền', dictationState, initDictationMode);
+      return;
+    }
+
+    const item = dictationState.queue[dictationState.index];
+    dictationState.checked = false;
+    dictationState.lastCorrect = false;
+    const fullDe = getFullGermanPhrase(item);
+
+    container.innerHTML = `
+      <div class="written-card">
+        <div class="written-meta-row">
+          <span class="meta-tag">${App.escapeHtml(item.type)}</span>
+          <span class="meta-tag">${App.escapeHtml(item.einheit)}</span>
+          <span class="meta-tag">🎧 Nghe &amp; gõ tiếng Đức</span>
+        </div>
+
+        <div class="dictation-audio-btns">
+          <button type="button" class="btn btn-primary" id="btnDictReplay">🔊 Nghe lại <span class="small" style="opacity:0.85;">(Shift)</span></button>
+          <button type="button" class="btn btn-secondary" id="btnDictSlow">🐢 Nghe chậm</button>
+          <button type="button" class="btn btn-ghost" id="btnDictHint">💡 Gợi ý</button>
+        </div>
+
+        <div id="dictationHintBox" class="dictation-hint-box hidden">
+          <div>Nghĩa: <strong>${App.escapeHtml(item.meaning)}</strong></div>
+          <div class="dictation-mask">${App.escapeHtml(buildLetterHint(fullDe))}</div>
+        </div>
+
+        <div class="written-input-wrap">
+          <input type="text" id="dictationInput" class="written-input" placeholder="${['der', 'die', 'das'].includes(item.article) ? 'Gõ mạo từ + từ tiếng Đức (VD: der Apfel)...' : 'Gõ từ tiếng Đức bạn nghe được...'}" autocomplete="off" spellcheck="false" />
+          <div class="written-tools-row">
+            <label class="switch-label">
+              <input type="checkbox" id="toggleDictationAutoUmlaut" ${dictationAutoUmlaut ? 'checked' : ''} />
+              <span>Tự chuyển ae/oe/ue/ss</span>
+            </label>
+            <div class="umlaut-bar" id="dictationUmlautBar">
+              <button type="button" data-char="ä">ä</button>
+              <button type="button" data-char="ö">ö</button>
+              <button type="button" data-char="ü">ü</button>
+              <button type="button" data-char="ß">ß</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="written-actions" id="dictationActions">
+          <button type="button" class="btn btn-primary" id="btnDictCheck">✅ Kiểm tra (Enter)</button>
+        </div>
+        <div id="dictationFeedback" class="written-feedback hidden"></div>
+      </div>
+    `;
+
+    const inp = $('dictationInput');
+    inp.focus();
+
+    // Auto-speak German word immediately
+    App.speakGerman(fullDe, 0.92);
+
+    $('btnDictReplay').addEventListener('click', () => {
+      App.speakGerman(fullDe, 0.92);
+      inp.focus();
+    });
+    $('btnDictSlow').addEventListener('click', () => {
+      App.speakGerman(fullDe, 0.65);
+      inp.focus();
+    });
+    $('btnDictHint').addEventListener('click', () => {
+      $('dictationHintBox').classList.toggle('hidden');
+      inp.focus();
+    });
+
+    $('toggleDictationAutoUmlaut').addEventListener('change', (e) => {
+      dictationAutoUmlaut = e.target.checked;
+    });
+    $('dictationUmlautBar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-char]');
+      if (!btn || inp.readOnly) return;
+      App.insertCharAtCursor(inp, btn.dataset.char);
+    });
+    inp.addEventListener('input', () => {
+      if (!inp.readOnly) App.applyAutoUmlaut(inp, dictationAutoUmlaut);
+    });
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Shift') {
+        dictationShiftStandalone = true;
+      } else {
+        dictationShiftStandalone = false;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!dictationState.checked) checkDictationAnswer();
+        else nextDictationQuestion();
+      }
+    });
+    inp.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift' && dictationShiftStandalone) {
+        dictationShiftStandalone = false;
+        App.speakGerman(fullDe, 0.92);
+      }
+    });
+
+    $('btnDictCheck').addEventListener('click', checkDictationAnswer);
+  }
+
+  function checkDictationAnswer() {
+    if (dictationState.checked) return;
+    const $ = App.$;
+    const item = dictationState.queue[dictationState.index];
+    const inp = $('dictationInput');
+    const userAns = inp.value.trim();
+    if (!userAns) {
+      App.toast('Hãy nhập từ bạn nghe được trước khi kiểm tra.', 'warn');
+      inp.focus();
+      return;
+    }
+
+    const isCorrect = isGermanAnswerMatch(userAns, item);
+    dictationState.checked = true;
+    dictationState.lastCorrect = isCorrect;
+    dictationState.answered++;
+    dictationState.prevStatus = item.status;
+
+    inp.readOnly = true;
+    inp.classList.add(isCorrect ? 'is-correct' : 'is-wrong');
+
+    if (isCorrect) {
+      dictationState.correct++;
+      if (item.status !== 'mastered') {
+        item.status = 'scheduled';
+        item.nextReview = Date.now() + App.TWO_DAYS_MS;
+      }
+    } else {
+      item.wrongCount = (item.wrongCount || 0) + 1;
+      item.status = 'due';
+    }
+
+    App.saveData();
+    App.renderReviewVocabStats();
+    updateDictationProgress();
+
+    const ac = App.articleClass(item.article);
+    const artBadge = item.article ? `<span class="art-pill art-${ac}">${App.escapeHtml(item.article)}</span> ` : '';
+    const fb = $('dictationFeedback');
+    fb.classList.remove('hidden', 'ok', 'err');
+    fb.classList.add(isCorrect ? 'ok' : 'err');
+    fb.innerHTML = `
+      <div style="font-weight: 700; margin-bottom: 6px; color: ${isCorrect ? 'var(--success)' : 'var(--danger)'};">
+        ${isCorrect ? '✅ Nghe & viết chính xác!' : '❌ Chưa chính xác!'}
+      </div>
+      <div>
+        ${artBadge}<strong>${App.escapeHtml(item.word)}</strong>
+        ${item.plural && item.plural !== '-' ? `<span class="muted"> (Pl.: ${App.escapeHtml(item.plural)})</span>` : ''}
+        — ${App.escapeHtml(item.meaning)}
+      </div>
+      ${item.note ? `<div class="muted small" style="margin-top: 4px;">💡 ${App.escapeHtml(item.note)}</div>` : ''}
+    `;
+
+    const actions = $('dictationActions');
+    actions.innerHTML = `
+      ${!isCorrect ? `<button type="button" class="btn btn-override-correct" id="btnDictOverride">✅ Tôi làm đúng</button>` : ''}
+      <button type="button" class="btn btn-primary" id="btnDictNext">Câu tiếp theo → (Enter)</button>
+    `;
+
+    if (!isCorrect) {
+      $('btnDictOverride').addEventListener('click', () => {
+        dictationState.correct++;
+        item.wrongCount = Math.max(0, (item.wrongCount || 0) - 1);
+        if (dictationState.prevStatus === 'mastered') {
+          item.status = 'mastered';
+        } else {
+          item.status = 'scheduled';
+          item.nextReview = Date.now() + App.TWO_DAYS_MS;
+        }
+        App.saveData();
+        App.renderReviewVocabStats();
+        App.toast('Đã ghi nhận câu này là ĐÚNG!', 'success');
+        nextDictationQuestion();
+      });
+    }
+    $('btnDictNext').addEventListener('click', nextDictationQuestion);
+  }
+
+  function nextDictationQuestion() {
+    dictationState.index++;
+    renderDictationQuestion();
+  }
+
   // Called by global keydown handler in main.js
   App.handleReviewKeydown = (e) => {
     const $ = App.$;
@@ -426,6 +940,16 @@
           nextBtn.click();
         }
       }
+    } else if (activeReviewMode === 'written' && !writtenState.ended) {
+      if (e.key === 'Enter' && writtenState.checked) {
+        e.preventDefault();
+        nextWrittenQuestion();
+      }
+    } else if (activeReviewMode === 'dictation' && !dictationState.ended) {
+      if (e.key === 'Enter' && dictationState.checked) {
+        e.preventDefault();
+        nextDictationQuestion();
+      }
     }
   };
 
@@ -438,7 +962,7 @@
       if (!btn) return;
       activeReviewMode = btn.dataset.mode;
       $('reviewModeTabs').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      ['flashcard', 'quiz', 'speed'].forEach((m) => {
+      ['flashcard', 'quiz', 'speed', 'written', 'dictation'].forEach((m) => {
         $(`review-mode-${m}`).classList.toggle('hidden', m !== activeReviewMode);
       });
       App.initActiveReviewMode();
@@ -453,6 +977,26 @@
       quizDirection = btn.dataset.dir;
       $('quizDirectionToggle').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
       initQuizMode();
+    });
+
+    $('writtenDirectionToggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      writtenDirection = btn.dataset.dir;
+      $('writtenDirectionToggle').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      initWrittenMode();
+    });
+
+    $('btnExitWritten').addEventListener('click', () => {
+      if (!writtenState.queue.length || writtenState.ended) return;
+      writtenState.ended = true;
+      renderSessionSummary('writtenContainer', 'Tổng kết phiên Tự luận', writtenState, initWrittenMode);
+    });
+
+    $('btnExitDictation').addEventListener('click', () => {
+      if (!dictationState.queue.length || dictationState.ended) return;
+      dictationState.ended = true;
+      renderSessionSummary('dictationContainer', 'Tổng kết phiên Nghe điền', dictationState, initDictationMode);
     });
   };
 })();

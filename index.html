@@ -302,6 +302,8 @@
             <button type="button" class="seg-btn active" data-mode="flashcard">🃏 Flashcard lật thẻ</button>
             <button type="button" class="seg-btn" data-mode="quiz">🎯 Trắc nghiệm 4 đáp án</button>
             <button type="button" class="seg-btn" data-mode="speed">⚡ Speed Test der/die/das</button>
+            <button type="button" class="seg-btn" data-mode="written">✍️ Tự luận</button>
+            <button type="button" class="seg-btn" data-mode="dictation">🎧 Nghe điền</button>
           </div>
           <div class="review-scope">
             <select id="reviewScopeFilter" title="Phạm vi từ ôn tập">
@@ -352,6 +354,30 @@
         <!-- MODE 3: SPEED TEST DER / DIE / DAS -->
         <div id="review-mode-speed" class="review-stage hidden">
           <div id="speedContainer"></div>
+        </div>
+
+        <!-- MODE 4: WRITTEN (TỰ LUẬN) -->
+        <div id="review-mode-written" class="review-stage hidden">
+          <div class="session-top-bar">
+            <div class="segmented segmented-sm" id="writtenDirectionToggle">
+              <button type="button" class="seg-btn active" data-dir="vi-de">Việt → Đức</button>
+              <button type="button" class="seg-btn" data-dir="de-vi">Đức → Việt</button>
+            </div>
+            <div class="session-top-right">
+              <div class="score-pill" id="writtenProgressText">Câu 0 / 0 • Đúng: 0</div>
+              <button type="button" class="btn btn-danger-ghost btn-xs" id="btnExitWritten">🚪 Thoát phiên</button>
+            </div>
+          </div>
+          <div id="writtenContainer"></div>
+        </div>
+
+        <!-- MODE 5: DICTATION (NGHE ĐIỀN) -->
+        <div id="review-mode-dictation" class="review-stage hidden">
+          <div class="session-top-bar">
+            <div class="score-pill" id="dictationProgressText">Câu 0 / 0 • Đúng: 0</div>
+            <button type="button" class="btn btn-danger-ghost btn-xs" id="btnExitDictation">🚪 Thoát phiên</button>
+          </div>
+          <div id="dictationContainer"></div>
         </div>
       </div>
     </section>

@@ -58,7 +58,7 @@
       .replace(/'/g, '&#39;');
   };
 
-  App.speakGerman = (text) => {
+  App.speakGerman = (text, rate = 0.92) => {
     if (!text) return;
     if (!('speechSynthesis' in window)) {
       App.toast('Trình duyệt không hỗ trợ Web Speech API.', 'warn');
@@ -67,7 +67,7 @@
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'de-DE';
-    utter.rate = 0.92;
+    utter.rate = rate;
     const voices = window.speechSynthesis.getVoices();
     const deVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('de'));
     if (deVoice) utter.voice = deVoice;

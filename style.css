@@ -2177,6 +2177,178 @@ input:focus, select:focus, textarea:focus {
   color: #1d4ed8;
 }
 
+/* ==================== WRITTEN & DICTATION MODES ==================== */
+.session-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.session-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.written-card {
+  max-width: 620px;
+  margin: 0 auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 24px 22px;
+  text-align: center;
+}
+
+.written-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.written-prompt {
+  font-size: 26px;
+  font-weight: 800;
+  margin: 6px 0 8px;
+  word-break: break-word;
+}
+
+.written-input-wrap {
+  margin-top: 16px;
+  text-align: left;
+}
+
+.written-input {
+  width: 100%;
+  font-size: 17px !important;
+  font-weight: 600;
+  padding: 12px 14px !important;
+  text-align: center;
+  border-radius: 10px !important;
+}
+
+.written-input.is-correct {
+  border-color: var(--success) !important;
+  background: var(--success-bg) !important;
+  color: var(--success) !important;
+}
+
+.written-input.is-wrong {
+  border-color: var(--danger) !important;
+  background: var(--danger-bg) !important;
+  color: var(--danger) !important;
+}
+
+.written-tools-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.written-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.written-feedback {
+  margin-top: 16px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  text-align: left;
+}
+
+.written-feedback.ok {
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.written-feedback.err {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.btn-override-correct {
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+}
+
+.btn-override-correct:hover {
+  background: rgba(16, 185, 129, 0.24);
+}
+
+.dictation-audio-btns {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0 10px;
+}
+
+.dictation-hint-box {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.dictation-mask {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  margin-top: 4px;
+  color: var(--warn);
+}
+
+.session-summary-card {
+  max-width: 520px;
+  margin: 0 auto;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 26px 22px;
+  text-align: center;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0 20px;
+}
+
+.summary-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 8px;
+}
+
+.summary-box .stat-value {
+  font-size: 22px;
+}
+
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 900px) {
   .form-grid,
