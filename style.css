@@ -643,7 +643,7 @@ input:focus, select:focus, textarea:focus {
 /* ==================== VOCAB CARDS ==================== */
 .vocab-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 12px;
 }
 
@@ -909,6 +909,7 @@ input:focus, select:focus, textarea:focus {
 
 .flashcard-inner {
   position: relative;
+  display: grid;
   width: 100%;
   min-height: 250px;
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -920,18 +921,19 @@ input:focus, select:focus, textarea:focus {
 }
 
 .flashcard-face {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  position: relative;
   backface-visibility: hidden;
   background: var(--bg);
   border: 1px solid var(--border-strong);
   border-radius: 16px;
-  padding: 28px 22px;
+  padding: 26px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
+  word-break: break-word;
 }
 
 [data-theme="light"] .flashcard-face {
@@ -1197,7 +1199,7 @@ input:focus, select:focus, textarea:focus {
 
 .verb-set-row select {
   width: auto;
-  min-width: 280px;
+  min-width: min(100%, 260px);
   flex: 1;
 }
 
@@ -1362,7 +1364,7 @@ input:focus, select:focus, textarea:focus {
 /* ==================== TAB 4: GRAMMAR BANK ==================== */
 .grammar-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 14px;
 }
 
@@ -1481,7 +1483,7 @@ input:focus, select:focus, textarea:focus {
 
 .grammar-review-selector select {
   flex: 1;
-  min-width: 240px;
+  min-width: min(100%, 240px);
 }
 
 .subcard {
@@ -2202,7 +2204,25 @@ input:focus, select:focus, textarea:focus {
     gap: 10px;
   }
   .header-actions {
-    justify-content: space-between;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .input-inline {
+    flex-wrap: wrap;
+  }
+  .input-inline > input {
+    flex: 1 1 180px;
+  }
+  .verb-set-row select,
+  .grammar-review-selector select,
+  .review-scope select {
+    width: 100%;
+    min-width: 0;
+  }
+  .vocab-grid,
+  .grammar-grid {
+    grid-template-columns: 1fr;
   }
   .form-grid, .form-grid-2, .vocab-form-grid {
     grid-template-columns: 1fr;
@@ -2216,9 +2236,6 @@ input:focus, select:focus, textarea:focus {
   }
   .stats-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .grammar-grid {
-    grid-template-columns: 1fr;
   }
   .fc-actions, .quiz-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));

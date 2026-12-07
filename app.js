@@ -33,7 +33,8 @@
     githubToken: '',
     gistId: '',
     autoSync: false,
-    lastSyncAt: ''
+    lastSyncAt: '',
+    lastSyncedRemoteAt: ''
   };
 
   // Runtime UI State
@@ -51,6 +52,7 @@
     queue: [],
     current: null,
     timerId: null,
+    nextTimeoutId: null,
     deadline: 0,
     score: 0,
     streak: 0,
@@ -77,6 +79,7 @@
 
   // Bulk / Passage preview buffers
   let bulkParsedItems = [];
+  let bulkLastParsedRaw = '';
   let passageParsedItems = [];
   let autoSyncTimer = null;
 
@@ -144,7 +147,7 @@
       [/AE$/, 'Ä'],
       [/OE$/, 'Ö'],
       [/UE$/, 'Ü'],
-      [/ss$/, 'ß']
+      [/sz$/, 'ß']
     ];
 
     for (const [regex, replacement] of rules) {
@@ -155,6 +158,14 @@
         inputEl.setSelectionRange(pos, pos);
         return;
       }
+    }
+
+    // Convert ss -> ß except for common short-vowel German stems (müssen/muss, essen/isst, Wasser, besser, lassen, wissen...)
+    if (/ss$/.test(before) && !/(?:^|[\s,;.!?(\-])(?:m[uü]|e|i|wa|be|la|lä|wi|pa|ta|kla|ka|me|mi|na|ha)ss$/i.test(before)) {
+      const newBefore = before.replace(/ss$/, 'ß');
+      inputEl.value = newBefore + after;
+      const pos = newBefore.length;
+      inputEl.setSelectionRange(pos, pos);
     }
   }
 
@@ -426,6 +437,7 @@
       settings.githubToken = token;
       settings.gistId = data.id;
       settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+      settings.lastSyncedRemoteAt = appData.updatedAt;
       saveSettings();
       $('lastSyncInfo').textContent = `Đồng bộ lần cuối: ${settings.lastSyncAt}`;
       showStatusMsg('syncStatusMsg', `Đã tạo Gist thành công! ID: ${data.id}`, 'ok');
@@ -458,8 +470,14 @@
           try {
             const remoteData = JSON.parse(remoteFile.content);
             const remoteTime = Date.parse(remoteData?.updatedAt || '');
+            const baseSyncTime = Date.parse(settings.lastSyncedRemoteAt || '');
             const localTime = Date.parse(appData?.updatedAt || '');
-            if (!Number.isNaN(remoteTime) && !Number.isNaN(localTime) && remoteTime > localTime) {
+            const isRemoteNewer = !Number.isNaN(remoteTime) && (
+              !Number.isNaN(baseSyncTime)
+                ? remoteTime > baseSyncTime
+                : (!Number.isNaN(localTime) && remoteTime > localTime)
+            );
+            if (isRemoteNewer) {
               const ok = confirm('Dữ liệu trên GitHub Gist mới hơn trên máy này. Bạn có chắc muốn ghi đè không?');
               if (!ok) {
                 if (!silent) showStatusMsg('syncStatusMsg', 'Đã hủy Push để tránh ghi đè dữ liệu mới hơn trên Gist.', 'info');
@@ -496,6 +514,7 @@
       settings.githubToken = token;
       settings.gistId = gistId;
       settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+      settings.lastSyncedRemoteAt = appData.updatedAt;
       saveSettings();
       $('lastSyncInfo').textContent = `Đồng bộ lần cuối: ${settings.lastSyncAt}`;
       if (!silent) {
@@ -540,6 +559,7 @@
       settings.githubToken = token;
       settings.gistId = gistId;
       settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+      settings.lastSyncedRemoteAt = appData.updatedAt;
       saveSettings();
       $('lastSyncInfo').textContent = `Đồng bộ lần cuối: ${settings.lastSyncAt}`;
       showStatusMsg('syncStatusMsg', 'Kéo dữ liệu (Pull) từ Gist thành công!', 'ok');
@@ -1054,6 +1074,10 @@ Trả về JSON duy nhất với các khóa:
       clearInterval(speedState.timerId);
       speedState.timerId = null;
     }
+    if (speedState.nextTimeoutId) {
+      clearTimeout(speedState.nextTimeoutId);
+      speedState.nextTimeoutId = null;
+    }
     speedState.running = false;
   }
 
@@ -1079,11 +1103,13 @@ Trả về JSON duy nhất với các khóa:
   }
 
   function startSpeedTest(nouns) {
+    stopSpeedTimer();
     speedState = {
       running: true,
       queue: [...nouns].sort(() => Math.random() - 0.5),
       current: null,
       timerId: null,
+      nextTimeoutId: null,
       deadline: 0,
       score: 0,
       streak: 0,
@@ -1177,7 +1203,8 @@ Trả về JSON duy nhất với các khóa:
       }
     }
     speakGerman(`${item.article} ${item.word}`);
-    setTimeout(() => {
+    speedState.nextTimeoutId = setTimeout(() => {
+      speedState.nextTimeoutId = null;
       if (speedState.running) nextSpeedWord();
     }, 850);
   }
@@ -1774,7 +1801,7 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
   }
 
   // ==================== NAVIGATION & MASTER RENDER ====================
-  function switchTab(tabName) {
+  function switchTab(tabName, skipRender = false) {
     activeTab = tabName;
     stopSpeedTimer();
     document.querySelectorAll('.nav-tab').forEach((btn) => {
@@ -1786,6 +1813,7 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
       panel.classList.toggle('active', panel.id === `tab-${tabName}`);
     });
 
+    if (skipRender) return;
     if (tabName === 'vocab') renderVocabTab();
     else if (tabName === 'review-vocab') initActiveReviewMode();
     else if (tabName === 'tables') renderTableExercise();
@@ -1976,8 +2004,8 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
     $('btnLoadSampleVocab').addEventListener('click', loadSampleVocab);
 
     // Vocab Filters
-    ['vocabSearch', 'filterVocabType', 'filterVocabTopic', 'filterVocabEinheit', 'filterVocabStatus'].forEach((id) => {
-      $(id).addEventListener('input', renderVocabTab);
+    $('vocabSearch').addEventListener('input', renderVocabTab);
+    ['filterVocabType', 'filterVocabTopic', 'filterVocabEinheit', 'filterVocabStatus'].forEach((id) => {
       $(id).addEventListener('change', renderVocabTab);
     });
 
@@ -2119,6 +2147,7 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
 
     $('btnOpenBulkModal').addEventListener('click', () => {
       bulkParsedItems = [];
+      bulkLastParsedRaw = '';
       $('bulkPreviewSection').classList.add('hidden');
       openModal('modalBulkVocab');
     });
@@ -2130,6 +2159,7 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         return;
       }
       bulkParsedItems = parseBulkPipeInput(raw);
+      bulkLastParsedRaw = raw;
       renderBulkPreviewTable();
     });
 
@@ -2187,9 +2217,11 @@ Trả về mảng JSON với cùng các phần tử và khóa:
         });
 
         // Sync completed pipe format back into textarea for transparency
-        $('bulkRawInput').value = bulkParsedItems.map((it) =>
+        const syncedRaw = bulkParsedItems.map((it) =>
           `${it.article || '-'} | ${it.word} | ${it.plural || '-'} | ${it.meaning} | ${it.type || '-'} | ${it.topic || '-'} | ${it.einheit || '-'}`
         ).join('\n');
+        $('bulkRawInput').value = syncedRaw;
+        bulkLastParsedRaw = syncedRaw.trim();
 
         renderBulkPreviewTable();
         toast('AI đã tự điền xong các cột còn trống!', 'success');
@@ -2203,15 +2235,17 @@ Trả về mảng JSON với cùng các phần tử và khóa:
 
     $('btnConfirmBulkAdd').addEventListener('click', () => {
       const raw = $('bulkRawInput').value.trim();
-      if (!bulkParsedItems.length && raw) {
-        bulkParsedItems = parseBulkPipeInput(raw);
+      const rawChanged = raw !== bulkLastParsedRaw;
+      if (rawChanged) {
+        bulkParsedItems = raw ? parseBulkPipeInput(raw) : [];
+        bulkLastParsedRaw = raw;
       }
       if (!bulkParsedItems.length) {
         toast('Chưa có dữ liệu từ vựng để lưu.', 'warn');
         return;
       }
 
-      const isPreviewVisible = !$('bulkPreviewSection').classList.contains('hidden');
+      const isPreviewVisible = !rawChanged && !$('bulkPreviewSection').classList.contains('hidden');
       let indicesToAdd = [];
       if (isPreviewVisible) {
         const checkedBoxes = $('bulkPreviewArea').querySelectorAll('input[type="checkbox"]:checked');
@@ -2379,6 +2413,7 @@ Trả về mảng JSON:
     // Keyboard shortcuts for Flashcard, Quiz & Speed Test
     document.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
       if (activeTab !== 'review-vocab') return;
 
       if (activeReviewMode === 'speed' && speedState.running) {
@@ -2602,8 +2637,8 @@ Trả về JSON theo đúng cấu trúc sau (mỗi mảng có độ dài bằng 
       renderGrammarTab();
     });
 
-    ['grammarSearch', 'filterGrammarEinheit', 'filterGrammarStatus'].forEach((id) => {
-      $(id).addEventListener('input', renderGrammarTab);
+    $('grammarSearch').addEventListener('input', renderGrammarTab);
+    ['filterGrammarEinheit', 'filterGrammarStatus'].forEach((id) => {
       $(id).addEventListener('change', renderGrammarTab);
     });
 
@@ -2654,7 +2689,7 @@ Trả về JSON theo đúng cấu trúc sau (mỗi mảng có độ dài bằng 
         }
       } else if (action === 'practice-ai') {
         selectedReviewGrammarId = id;
-        switchTab('review-grammar');
+        switchTab('review-grammar', true);
         renderGrammarReviewTab(true);
       }
     });
