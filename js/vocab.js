@@ -232,7 +232,7 @@ Trả về JSON duy nhất với các khóa:
   function parseBulkPipeInput(rawText) {
     const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const validTypes = ['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'];
-    const validEinheits = Array.from({ length: 12 }, (_, i) => `Einheit ${i + 1}`);
+    const validEinheits = Array.from({ length: 16 }, (_, i) => `Einheit ${i + 1}`);
 
     return lines.map((line) => {
       const parts = line.split('|').map((p) => p.trim());
@@ -252,7 +252,7 @@ Trả về JSON duy nhất với các khóa:
         const rawEinheit = cleanPipeCell(parts[6]);
         if (validEinheits.includes(rawEinheit)) {
           einheit = rawEinheit;
-        } else if (/^\d{1,2}$/.test(rawEinheit) && Number(rawEinheit) >= 1 && Number(rawEinheit) <= 12) {
+        } else if (/^\d{1,2}$/.test(rawEinheit) && Number(rawEinheit) >= 1 && Number(rawEinheit) <= 16) {
           einheit = `Einheit ${rawEinheit}`;
         }
       }
@@ -485,7 +485,7 @@ Dữ liệu:
 ${JSON.stringify(payloadList)}
 
 Trả về mảng JSON với cùng các phần tử và khóa:
-[{"idx": 0, "article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "topic": "Chủ đề phù hợp", "einheit": "Einheit 1..12"}]`;
+[{"idx": 0, "article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "topic": "Chủ đề phù hợp", "einheit": "Einheit 1..16"}]`;
 
         const filled = await App.callAI(prompt, true);
         if (!Array.isArray(filled)) throw new Error('AI không trả về mảng hợp lệ.');
