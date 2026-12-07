@@ -38,7 +38,7 @@
       </div>
 
       <div class="header-actions">
-        <button id="btnOpenApiModal" class="btn btn-ghost btn-sm" title="Cài đặt Gemini API Key">
+        <button id="btnOpenApiModal" class="btn btn-ghost btn-sm" title="Cài đặt OpenRouter API Key">
           <span class="status-dot" id="apiStatusDot"></span>
           <span class="btn-label">API Key</span>
         </button>
@@ -110,7 +110,6 @@
             <p class="muted">Lưu từ vựng kèm mạo từ tô màu, số nhiều và mẹo nhớ theo từng Einheit</p>
           </div>
           <div class="quick-actions">
-            <button type="button" class="btn btn-ai btn-sm" id="btnAiQuickFillVocab">✨ AI điền nhanh</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnOpenBulkModal">📋 Nhập hàng loạt</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnOpenPassageModal">📝 AI nhập từ đoạn văn</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnOpenTopicsModal">🏷️ Quản lý Chủ đề</button>
@@ -118,30 +117,31 @@
           </div>
         </div>
 
-        <form id="vocabForm" class="form-grid">
+        <form id="vocabForm" class="vocab-form-grid">
           <input type="hidden" id="vocabEditId" />
 
+          <!-- ROW 1: 4 EQUAL COLUMNS -->
           <div class="form-group">
-            <label for="vocabArticle">Mạo từ</label>
-            <select id="vocabArticle">
-              <option value="der">der (Giống đực)</option>
-              <option value="die">die (Giống cái)</option>
-              <option value="das">das (Giống trung)</option>
-              <option value="Plural">Plural (Số nhiều)</option>
-              <option value="">Không có</option>
-            </select>
-          </div>
-
-          <div class="form-group span-2">
-            <label for="vocabWord">Từ gốc tiếng Đức *</label>
-            <div class="input-with-tools">
-              <input type="text" id="vocabWord" placeholder="VD: Apfel, einkaufen, lecker..." required />
-              <div class="umlaut-mini" data-target="vocabWord">
-                <button type="button" data-char="ä">ä</button>
-                <button type="button" data-char="ö">ö</button>
-                <button type="button" data-char="ü">ü</button>
-                <button type="button" data-char="ß">ß</button>
-              </div>
+            <div class="label-with-action">
+              <label for="vocabWord">Từ tiếng Đức *</label>
+              <button type="button" class="btn-ai-inline" id="btnAiQuickFillVocab" title="Tự động điền mạo từ, số nhiều, nghĩa và loại từ bằng AI">✨ AI điền nhanh</button>
+            </div>
+            <div class="joined-word-input">
+              <select id="vocabArticle" class="joined-article" aria-label="Mạo từ">
+                <option value="der">der</option>
+                <option value="die">die</option>
+                <option value="das">das</option>
+                <option value="Plural">Plural</option>
+                <option value="">-</option>
+              </select>
+              <input type="text" id="vocabWord" class="joined-word" placeholder="VD: Apfel, einkaufen..." required />
+            </div>
+            <div class="umlaut-hint-row" data-target="vocabWord">
+              <span class="umlaut-hint-label">Ký tự nhanh:</span>
+              <button type="button" data-char="ä">ä</button>
+              <button type="button" data-char="ö">ö</button>
+              <button type="button" data-char="ü">ü</button>
+              <button type="button" data-char="ß">ß</button>
             </div>
           </div>
 
@@ -150,7 +150,7 @@
             <input type="text" id="vocabPlural" placeholder="VD: die Äpfel" />
           </div>
 
-          <div class="form-group span-2">
+          <div class="form-group">
             <label for="vocabMeaning">Nghĩa tiếng Việt *</label>
             <input type="text" id="vocabMeaning" placeholder="VD: quả táo" required />
           </div>
@@ -166,9 +166,11 @@
             </select>
           </div>
 
+          <!-- ROW 2: 1 + 1 + 2 COLUMNS -->
           <div class="form-group">
             <label for="vocabTopic">Chủ đề</label>
-            <select id="vocabTopic"></select>
+            <input type="text" id="vocabTopic" list="topicDatalist" placeholder="VD: Essen &amp; Trinken..." autocomplete="off" />
+            <datalist id="topicDatalist"></datalist>
           </div>
 
           <div class="form-group">
@@ -189,13 +191,13 @@
             </select>
           </div>
 
-          <div class="form-group span-3">
+          <div class="form-group span-2-of-4">
             <label for="vocabNote">Ghi chú mẹo nhớ</label>
-            <input type="text" id="vocabNote" placeholder="VD: Hậu tố -chen luôn là das, câu ví dụ ngắn..." />
+            <input type="text" id="vocabNote" placeholder="VD: Hậu tố -chen luôn là das..." />
           </div>
 
-          <div class="form-actions span-3">
-            <button type="submit" class="btn btn-primary" id="btnSaveVocab">➕ Lưu từ vựng</button>
+          <div class="form-actions span-4-of-4">
+            <button type="submit" class="btn btn-primary" id="btnSaveVocab">💾 Lưu từ vựng</button>
             <button type="button" class="btn btn-ghost hidden" id="btnCancelEditVocab">Hủy sửa</button>
           </div>
         </form>
@@ -600,26 +602,26 @@
 
   <!-- ==================== MODALS ==================== -->
 
-  <!-- 1. API KEY MODAL -->
+  <!-- 1. API KEY MODAL (OPENROUTER ONLY) -->
   <div class="modal-backdrop hidden" id="modalApi">
     <div class="modal">
       <div class="modal-header">
-        <h3>🔑 Cài đặt Gemini API Key</h3>
+        <h3>🔑 Cài đặt OpenRouter API Key</h3>
         <button type="button" class="modal-close" data-close-modal="modalApi">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="muted">Key được lưu trực tiếp trong <code>localStorage</code> trên trình duyệt của bạn, chỉ dùng để gọi Google Gemini API cho các tính năng AI.</p>
+        <p class="muted">Ứng dụng sử dụng duy nhất <strong>OpenRouter</strong> (<code>openrouter.ai</code>). Key được lưu trong <code>localStorage</code> trên trình duyệt của bạn.</p>
         <div class="form-group">
-          <label for="inputGeminiKey">Gemini API Key</label>
-          <input type="password" id="inputGeminiKey" placeholder="AIza..." autocomplete="off" />
+          <label for="inputOpenRouterKey">OpenRouter API Key</label>
+          <input type="password" id="inputOpenRouterKey" placeholder="sk-or-v1-..." autocomplete="off" />
         </div>
-        <div class="form-group">
-          <label for="selectGeminiModel">Model Gemini</label>
-          <select id="selectGeminiModel">
-            <option value="gemini-2.5-flash">gemini-2.5-flash (Khuyên dùng - Nhanh &amp; chuẩn)</option>
-            <option value="gemini-2.5-pro">gemini-2.5-pro (Chuyên sâu)</option>
-            <option value="gemini-2.0-flash">gemini-2.0-flash (Nhẹ)</option>
-          </select>
+        <div class="model-chain-box">
+          <div class="model-chain-title">⚡ Cơ chế tự động dự phòng (Fallback) khi lỗi 429 / quá tải:</div>
+          <ol class="model-chain-list">
+            <li><code>openrouter/free</code></li>
+            <li><code>mistralai/mistral-small-3.1-24b-instruct:free</code></li>
+            <li><code>meta-llama/llama-3.3-70b-instruct:free</code></li>
+          </ol>
         </div>
         <div id="apiTestStatus" class="status-msg hidden"></div>
       </div>
@@ -627,7 +629,7 @@
         <button type="button" class="btn btn-danger-ghost" id="btnClearApiKey">Xóa Key</button>
         <div class="modal-footer-right">
           <button type="button" class="btn btn-secondary" id="btnTestApiKey">Kiểm tra kết nối</button>
-          <button type="button" class="btn btn-primary" id="btnSaveApiKey">Lưu cài đặt</button>
+          <button type="button" class="btn btn-primary" id="btnSaveApiKey">Lưu API Key</button>
         </div>
       </div>
     </div>
@@ -668,48 +670,39 @@
     </div>
   </div>
 
-  <!-- 3. BULK IMPORT VOCAB MODAL -->
+  <!-- 3. BULK IMPORT VOCAB MODAL (PIPE FORMAT) -->
   <div class="modal-backdrop hidden" id="modalBulkVocab">
-    <div class="modal modal-lg">
+    <div class="modal modal-xl">
       <div class="modal-header">
-        <h3>📋 Nhập từ vựng hàng loạt (AI phân tích)</h3>
+        <h3>📋 Nhập từ vựng hàng loạt</h3>
         <button type="button" class="modal-close" data-close-modal="modalBulkVocab">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="muted">Dán danh sách từ tiếng Đức cách nhau bằng dấu phẩy hoặc xuống dòng (VD: <code>Apfel, Banane, Brot, Käse, einkaufen</code>). AI sẽ tự điền mạo từ, số nhiều, loại từ và nghĩa tiếng Việt.</p>
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label for="bulkTopic">Chủ đề mặc định</label>
-            <select id="bulkTopic"></select>
-          </div>
-          <div class="form-group">
-            <label for="bulkEinheit">Einheit mặc định</label>
-            <select id="bulkEinheit">
-              <option value="Einheit 1">Einheit 1</option>
-              <option value="Einheit 2">Einheit 2</option>
-              <option value="Einheit 3">Einheit 3</option>
-              <option value="Einheit 4" selected>Einheit 4</option>
-              <option value="Einheit 5">Einheit 5</option>
-              <option value="Einheit 6">Einheit 6</option>
-              <option value="Einheit 7">Einheit 7</option>
-              <option value="Einheit 8">Einheit 8</option>
-              <option value="Einheit 9">Einheit 9</option>
-              <option value="Einheit 10">Einheit 10</option>
-              <option value="Einheit 11">Einheit 11</option>
-              <option value="Einheit 12">Einheit 12</option>
-            </select>
-          </div>
+        <div class="format-guide-bar">
+          <strong>Định dạng:</strong> <code>Mạo từ | Từ tiếng Đức | Số nhiều | Nghĩa tiếng Việt | Loại từ | Chủ đề | Einheit</code>
         </div>
+
         <div class="form-group">
-          <label for="bulkRawInput">Danh sách từ thô</label>
-          <textarea id="bulkRawInput" rows="4" placeholder="Apfel, Banane, Brot, Käse, Tomate, Frühstück..."></textarea>
+          <textarea id="bulkRawInput" class="bulk-textarea" rows="7" placeholder="der | Apfel | die Äpfel | quả táo | Danh từ | Essen &amp; Trinken | Einheit 4&#10;die | Banane | die Bananen | quả chuối | Danh từ | Essen &amp; Trinken | Einheit 4&#10;- | einkaufen | - | mua sắm | Động từ | - | Einheit 4&#10;das | Brot | | bánh mì"></textarea>
+          <p class="muted small">Chỉ bắt buộc <strong>Từ tiếng Đức</strong> và <strong>Nghĩa tiếng Việt</strong>. Các cột khác có thể bỏ trống hoặc điền dấu <code>-</code>.</p>
         </div>
-        <button type="button" class="btn btn-ai" id="btnAiParseBulk">✨ Phân tích bằng AI</button>
-        <div id="bulkPreviewArea" class="preview-list hidden"></div>
+
+        <div id="bulkPreviewSection" class="hidden">
+          <div class="bulk-preview-header">
+            <span id="bulkPreviewCount" class="small" style="font-weight: 700;"></span>
+            <button type="button" class="btn btn-ai btn-xs" id="btnAiFillBulkMissing">✨ AI tự điền các cột còn trống</button>
+          </div>
+          <div id="bulkPreviewArea" class="table-responsive bulk-preview-wrap"></div>
+        </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" data-close-modal="modalBulkVocab">Đóng</button>
-        <button type="button" class="btn btn-primary hidden" id="btnConfirmBulkAdd">➕ Thêm tất cả vào kho</button>
+        <div class="modal-footer-left">
+          <button type="button" class="btn btn-secondary" id="btnPreviewBulk">👁 Xem trước (Preview)</button>
+        </div>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" data-close-modal="modalBulkVocab">Hủy</button>
+          <button type="button" class="btn btn-primary" id="btnConfirmBulkAdd">💾 Lưu vào kho từ</button>
+        </div>
       </div>
     </div>
   </div>

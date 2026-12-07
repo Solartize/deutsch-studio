@@ -1,6 +1,6 @@
 /**
  * Deutsch Studio - Das Leben A1
- * Main Application Logic (Vanilla JS, localStorage, Gemini API, GitHub Gist Sync)
+ * Main Application Logic (Vanilla JS, localStorage, OpenRouter AI, GitHub Gist Sync)
  */
 
 (function () {
@@ -9,6 +9,12 @@
   const STORAGE_KEY = 'deutsch_studio_data_v1';
   const SETTINGS_KEY = 'deutsch_studio_settings_v1';
   const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+  const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+  const OPENROUTER_MODELS = [
+    'openrouter/free',
+    'mistralai/mistral-small-3.1-24b-instruct:free',
+    'meta-llama/llama-3.3-70b-instruct:free'
+  ];
 
   // ==================== STATE ====================
   let appData = {
@@ -22,8 +28,7 @@
 
   let settings = {
     theme: 'dark',
-    geminiApiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    openrouterApiKey: '',
     githubToken: '',
     gistId: '',
     autoSync: false,
@@ -270,7 +275,7 @@
   }
 
   function updateHeaderDots() {
-    $('apiStatusDot').classList.toggle('connected', Boolean(settings.geminiApiKey));
+    $('apiStatusDot').classList.toggle('connected', Boolean(settings.openrouterApiKey));
     $('syncStatusDot').classList.toggle('connected', Boolean(settings.githubToken && settings.gistId));
   }
 
@@ -281,47 +286,105 @@
     $('badgeGrammarCount').textContent = appData.grammar.length;
   }
 
-  // ==================== GEMINI API ====================
-  async function callGemini(prompt, expectJson = false) {
-    if (!settings.geminiApiKey) {
-      openModal('modalApi');
-      throw new Error('Vui lòng nhập Gemini API Key trước khi dùng tính năng AI.');
-    }
-
-    const model = settings.geminiModel || 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey)}`;
-
-    const body = {
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.35
-      }
-    };
-    if (expectJson) {
-      body.generationConfig.responseMimeType = 'application/json';
-    }
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      const msg = errData?.error?.message || `HTTP ${res.status}`;
-      throw new Error(`Lỗi Gemini API: ${msg}`);
-    }
-
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) throw new Error('Gemini không trả về nội dung.');
-
-    if (expectJson) {
-      const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  // ==================== OPENROUTER AI API (WITH SEQUENTIAL FALLBACK) ====================
+  function extractJsonFromText(rawText) {
+    const cleaned = String(rawText || '')
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```\s*$/i, '')
+      .trim();
+    try {
       return JSON.parse(cleaned);
+    } catch (_) {
+      const startArr = cleaned.indexOf('[');
+      const startObj = cleaned.indexOf('{');
+      let start = -1;
+      let end = -1;
+      if (startArr !== -1 && (startObj === -1 || startArr < startObj)) {
+        start = startArr;
+        end = cleaned.lastIndexOf(']');
+      } else if (startObj !== -1) {
+        start = startObj;
+        end = cleaned.lastIndexOf('}');
+      }
+      if (start !== -1 && end > start) {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      }
+      throw new Error('Phản hồi AI không phải JSON hợp lệ.');
     }
-    return text.trim();
+  }
+
+  async function callAI(prompt, expectJson = false) {
+    if (!settings.openrouterApiKey) {
+      openModal('modalApi');
+      throw new Error('Vui lòng nhập OpenRouter API Key trước khi dùng tính năng AI.');
+    }
+
+    const systemContent = expectJson
+      ? 'Bạn là trợ lý học tiếng Đức chuẩn giáo trình Das Leben A1 (Cornelsen). Chỉ trả về đúng JSON hợp lệ, không thêm lời giải thích ngoài JSON.'
+      : 'Bạn là trợ lý học tiếng Đức chuẩn giáo trình Das Leben A1 (Cornelsen). Trả lời ngắn gọn, chính xác bằng tiếng Việt/Đức.';
+
+    let lastError = null;
+
+    for (let i = 0; i < OPENROUTER_MODELS.length; i++) {
+      const model = OPENROUTER_MODELS[i];
+      try {
+        const res = await fetch(OPENROUTER_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${settings.openrouterApiKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': window.location.origin || 'https://deutsch-studio.local',
+            'X-Title': 'Deutsch Studio - Das Leben A1'
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.3,
+            messages: [
+              { role: 'system', content: systemContent },
+              { role: 'user', content: prompt }
+            ]
+          })
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(`OpenRouter API Key không hợp lệ (${errData?.error?.message || `HTTP ${res.status}`}).`);
+        }
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          const msg = errData?.error?.message || `HTTP ${res.status}`;
+          lastError = new Error(`[${model}] ${msg}`);
+          continue; // Retry with next free model (429 / 5xx / overload)
+        }
+
+        const data = await res.json();
+        const content = data?.choices?.[0]?.message?.content;
+        const text = typeof content === 'string'
+          ? content.trim()
+          : Array.isArray(content)
+            ? content.map((p) => p?.text || '').join('').trim()
+            : '';
+
+        if (!text) {
+          lastError = new Error(`[${model}] Không trả về nội dung.`);
+          continue;
+        }
+
+        if (expectJson) {
+          return extractJsonFromText(text);
+        }
+        return text;
+      } catch (err) {
+        if (err.message && err.message.includes('API Key không hợp lệ')) {
+          throw err;
+        }
+        lastError = err;
+        // Network error or JSON parse failure -> try next fallback model
+      }
+    }
+
+    throw new Error(`Tất cả các model miễn phí trên OpenRouter đang bận hoặc gặp lỗi. Chi tiết: ${lastError?.message || 'Không rõ'}`);
   }
 
   // ==================== GITHUB GIST SYNC ====================
@@ -536,13 +599,17 @@
 
   // ==================== TAB 1: VOCAB BANK ====================
   function populateTopicSelects() {
-    const selects = ['vocabTopic', 'bulkTopic', 'passageTopic'];
-    selects.forEach((id) => {
-      const sel = $(id);
-      const prev = sel.value;
-      sel.innerHTML = appData.topics.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
-      if (prev && appData.topics.includes(prev)) sel.value = prev;
-    });
+    const datalist = $('topicDatalist');
+    if (datalist) {
+      datalist.innerHTML = appData.topics.map((t) => `<option value="${escapeHtml(t)}"></option>`).join('');
+    }
+
+    const passageSel = $('passageTopic');
+    if (passageSel) {
+      const prev = passageSel.value;
+      passageSel.innerHTML = appData.topics.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+      if (prev && appData.topics.includes(prev)) passageSel.value = prev;
+    }
 
     const filterSel = $('filterVocabTopic');
     const prevFilter = filterSel.value;
@@ -634,7 +701,7 @@
     $('vocabForm').reset();
     $('vocabEinheit').value = 'Einheit 4';
     $('vocabFormTitle').textContent = 'Thêm từ vựng mới';
-    $('btnSaveVocab').textContent = '➕ Lưu từ vựng';
+    $('btnSaveVocab').textContent = '💾 Lưu từ vựng';
     $('btnCancelEditVocab').classList.add('hidden');
   }
 
@@ -647,7 +714,7 @@
     $('vocabPlural').value = v.plural || '';
     $('vocabMeaning').value = v.meaning;
     $('vocabType').value = v.type || 'Danh từ';
-    if (appData.topics.includes(v.topic)) $('vocabTopic').value = v.topic;
+    $('vocabTopic').value = v.topic || '';
     $('vocabEinheit').value = v.einheit || 'Einheit 4';
     $('vocabNote').value = v.note || '';
     $('vocabFormTitle').textContent = `Đang sửa từ: ${v.word}`;
@@ -679,7 +746,7 @@ Trả về JSON duy nhất với các khóa:
   "type": "Danh từ" | "Động từ" | "Tính từ" | "Trạng từ" | "Cụm từ",
   "note": "1 mẹo nhớ hoặc ví dụ A1 rất ngắn bằng tiếng Việt/Đức"
 }`;
-      const res = await callGemini(prompt, true);
+      const res = await callAI(prompt, true);
       $('vocabArticle').value = ['der', 'die', 'das', 'Plural', ''].includes(res.article) ? res.article : '';
       if (res.word) $('vocabWord').value = res.word;
       $('vocabPlural').value = res.plural || '-';
@@ -1390,7 +1457,7 @@ Trả về JSON duy nhất:
     {"vi": "Câu tiếng Việt 5", "de": "Câu dịch tiếng Đức chuẩn 5."}
   ]
 }`;
-      const res = await callGemini(prompt, true);
+      const res = await callAI(prompt, true);
       if (res.formula) $('grammarFormula').value = res.formula;
       if (res.explanation) $('grammarExplanation').value = res.explanation;
       if (res.einheit) $('grammarEinheit').value = res.einheit;
@@ -1570,7 +1637,7 @@ Trả về JSON là mảng đúng 5 phần tử:
 [
   {"vi": "Câu tiếng Việt 1", "de": "Câu tiếng Đức chuẩn A1 1."}
 ]`;
-      const res = await callGemini(prompt, true);
+      const res = await callAI(prompt, true);
       if (!Array.isArray(res) || !res.length) throw new Error('AI không trả về danh sách câu hợp lệ.');
       g.sentences = res.slice(0, 5).map((s) => ({ vi: String(s.vi || ''), de: String(s.de || '') }));
       saveData();
@@ -1616,7 +1683,7 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
   "corrected": "Câu tiếng Đức đã sửa hoàn chỉnh tự nhiên nhất ở trình độ A1",
   "tip": "1 câu nhận xét/động viên ngắn gọn"
 }`;
-      const res = await callGemini(prompt, true);
+      const res = await callAI(prompt, true);
       fbEl.classList.remove('hidden');
       const errorsHtml = Array.isArray(res.errors) && res.errors.length
         ? `<ul>${res.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`
@@ -1716,34 +1783,31 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
       });
     });
 
-    // API Key Modal
+    // API Key Modal (OpenRouter)
     $('btnOpenApiModal').addEventListener('click', () => {
-      $('inputGeminiKey').value = settings.geminiApiKey;
-      $('selectGeminiModel').value = settings.geminiModel || 'gemini-2.5-flash';
+      $('inputOpenRouterKey').value = settings.openrouterApiKey;
       $('apiTestStatus').classList.add('hidden');
       openModal('modalApi');
     });
     $('btnSaveApiKey').addEventListener('click', () => {
-      settings.geminiApiKey = $('inputGeminiKey').value.trim();
-      settings.geminiModel = $('selectGeminiModel').value;
+      settings.openrouterApiKey = $('inputOpenRouterKey').value.trim();
       saveSettings();
-      toast('Đã lưu cài đặt Gemini API Key.', 'success');
+      toast('Đã lưu OpenRouter API Key.', 'success');
       closeModal('modalApi');
     });
     $('btnClearApiKey').addEventListener('click', () => {
-      settings.geminiApiKey = '';
-      $('inputGeminiKey').value = '';
+      settings.openrouterApiKey = '';
+      $('inputOpenRouterKey').value = '';
       saveSettings();
-      toast('Đã xóa Gemini API Key.', 'info');
+      toast('Đã xóa OpenRouter API Key.', 'info');
     });
     $('btnTestApiKey').addEventListener('click', async () => {
-      settings.geminiApiKey = $('inputGeminiKey').value.trim();
-      settings.geminiModel = $('selectGeminiModel').value;
+      settings.openrouterApiKey = $('inputOpenRouterKey').value.trim();
       saveSettings();
-      showStatusMsg('apiTestStatus', 'Đang kiểm tra kết nối tới Gemini...', 'info');
+      showStatusMsg('apiTestStatus', 'Đang kiểm tra kết nối tới OpenRouter...', 'info');
       try {
-        const reply = await callGemini('Trả lời đúng 2 từ: Hallo Deutsch!');
-        showStatusMsg('apiTestStatus', `Kết nối thành công! Gemini phản hồi: "${reply}"`, 'ok');
+        const reply = await callAI('Trả lời đúng 2 từ: Hallo Deutsch!');
+        showStatusMsg('apiTestStatus', `Kết nối OpenRouter thành công! Phản hồi: "${reply}"`, 'ok');
       } catch (err) {
         showStatusMsg('apiTestStatus', err.message, 'err');
       }
@@ -1772,8 +1836,8 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
     $('btnPushGist').addEventListener('click', () => pushToGist(false));
     $('btnPullGist').addEventListener('click', pullFromGist);
 
-    // Quick Umlaut mini buttons in Vocab Form
-    document.querySelectorAll('.umlaut-mini button').forEach((btn) => {
+    // Quick Umlaut hint buttons in Vocab Form
+    document.querySelectorAll('.umlaut-hint-row button, .umlaut-mini button').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetId = btn.parentElement.dataset.target;
         insertCharAtCursor($(targetId), btn.dataset.char);
@@ -1784,13 +1848,17 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
     $('vocabForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const editId = $('vocabEditId').value;
+      const typedTopic = $('vocabTopic').value.trim() || appData.topics[0] || 'Essen & Trinken';
+      if (typedTopic && !appData.topics.includes(typedTopic)) {
+        appData.topics.push(typedTopic);
+      }
       const payload = {
         article: $('vocabArticle').value,
         word: $('vocabWord').value.trim(),
         plural: $('vocabPlural').value.trim() || '-',
         meaning: $('vocabMeaning').value.trim(),
         type: $('vocabType').value,
-        topic: $('vocabTopic').value,
+        topic: typedTopic,
         einheit: $('vocabEinheit').value,
         note: $('vocabNote').value.trim()
       };
@@ -1858,68 +1926,231 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
       }
     });
 
-    // Bulk Import Modal
+    // Bulk Import Modal (Pipe Format + Preview + AI Fill Missing)
+    function cleanPipeCell(val) {
+      const s = String(val ?? '').trim();
+      return s === '-' ? '' : s;
+    }
+
+    function normalizeArticleCell(val) {
+      const low = cleanPipeCell(val).toLowerCase();
+      if (low === 'der') return 'der';
+      if (low === 'die') return 'die';
+      if (low === 'das') return 'das';
+      if (low === 'plural' || low === 'pl' || low === 'pl.') return 'Plural';
+      return '';
+    }
+
+    function parseBulkPipeInput(rawText) {
+      const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const validTypes = ['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'];
+      const validEinheits = Array.from({ length: 12 }, (_, i) => `Einheit ${i + 1}`);
+
+      return lines.map((line) => {
+        const parts = line.split('|').map((p) => p.trim());
+        let article = '', word = '', plural = '', meaning = '', type = '', topic = '', einheit = '';
+
+        // Quick 2-column shorthand: "Apfel | quả táo"
+        if (parts.length === 2 && !['der', 'die', 'das', 'plural', 'pl', '-', ''].includes(parts[0].toLowerCase())) {
+          word = cleanPipeCell(parts[0]);
+          meaning = cleanPipeCell(parts[1]);
+        } else {
+          article = normalizeArticleCell(parts[0]);
+          word = cleanPipeCell(parts[1]);
+          plural = cleanPipeCell(parts[2]);
+          meaning = cleanPipeCell(parts[3]);
+          const rawType = cleanPipeCell(parts[4]);
+          type = validTypes.includes(rawType) ? rawType : '';
+          topic = cleanPipeCell(parts[5]);
+          const rawEinheit = cleanPipeCell(parts[6]);
+          if (validEinheits.includes(rawEinheit)) {
+            einheit = rawEinheit;
+          } else if (/^\d{1,2}$/.test(rawEinheit) && Number(rawEinheit) >= 1 && Number(rawEinheit) <= 12) {
+            einheit = `Einheit ${rawEinheit}`;
+          }
+        }
+
+        const valid = Boolean(word && meaning);
+        return { article, word, plural, meaning, type, topic, einheit, valid };
+      });
+    }
+
+    function renderBulkPreviewTable() {
+      const section = $('bulkPreviewSection');
+      const area = $('bulkPreviewArea');
+      if (!bulkParsedItems.length) {
+        section.classList.add('hidden');
+        return;
+      }
+
+      const validCount = bulkParsedItems.filter((x) => x.valid).length;
+      const invalidCount = bulkParsedItems.length - validCount;
+      $('bulkPreviewCount').textContent = `Đã tách ${bulkParsedItems.length} dòng (${validCount} hợp lệ${invalidCount ? `, ${invalidCount} thiếu Từ Đức hoặc Nghĩa` : ''})`;
+
+      area.innerHTML = `
+        <table class="preview-table">
+          <thead>
+            <tr>
+              <th style="width: 32px;"></th>
+              <th>Mạo từ</th>
+              <th>Từ tiếng Đức</th>
+              <th>Số nhiều</th>
+              <th>Nghĩa tiếng Việt</th>
+              <th>Loại từ</th>
+              <th>Chủ đề</th>
+              <th>Einheit</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${bulkParsedItems.map((it, i) => `
+              <tr class="${it.valid ? '' : 'row-invalid'}">
+                <td><input type="checkbox" ${it.valid ? 'checked' : 'disabled'} data-bulk-idx="${i}" /></td>
+                <td>${it.article ? `<span class="art-pill art-${articleClass(it.article)}">${escapeHtml(it.article)}</span>` : '<span class="muted">-</span>'}</td>
+                <td><strong>${escapeHtml(it.word || '(Thiếu)')}</strong></td>
+                <td>${escapeHtml(it.plural || '-')}</td>
+                <td>${escapeHtml(it.meaning || '(Thiếu)')}</td>
+                <td>${escapeHtml(it.type || '-')}</td>
+                <td>${escapeHtml(it.topic || '-')}</td>
+                <td>${escapeHtml(it.einheit || '-')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+      section.classList.remove('hidden');
+    }
+
     $('btnOpenBulkModal').addEventListener('click', () => {
       bulkParsedItems = [];
-      $('bulkPreviewArea').classList.add('hidden');
-      $('btnConfirmBulkAdd').classList.add('hidden');
+      $('bulkPreviewSection').classList.add('hidden');
       openModal('modalBulkVocab');
     });
 
-    $('btnAiParseBulk').addEventListener('click', async () => {
+    $('btnPreviewBulk').addEventListener('click', () => {
       const raw = $('bulkRawInput').value.trim();
       if (!raw) {
-        toast('Hãy dán danh sách từ tiếng Đức trước.', 'warn');
+        toast('Hãy nhập ít nhất 1 dòng từ vựng trước khi xem trước.', 'warn');
         return;
       }
-      const btn = $('btnAiParseBulk');
+      bulkParsedItems = parseBulkPipeInput(raw);
+      renderBulkPreviewTable();
+    });
+
+    $('btnAiFillBulkMissing').addEventListener('click', async () => {
+      if (!bulkParsedItems.length) {
+        const raw = $('bulkRawInput').value.trim();
+        if (!raw) return;
+        bulkParsedItems = parseBulkPipeInput(raw);
+      }
+
+      const targets = bulkParsedItems
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => item.valid && (!item.article || !item.plural || !item.type || !item.topic || !item.einheit));
+
+      if (!targets.length) {
+        toast('Tất cả các dòng hợp lệ đã đầy đủ thông tin!', 'info');
+        return;
+      }
+
+      const btn = $('btnAiFillBulkMissing');
+      const oldText = btn.textContent;
       btn.disabled = true;
-      btn.textContent = '⏳ AI đang phân tích...';
+      btn.textContent = '⏳ AI đang điền cột trống...';
       try {
-        const prompt = `Bạn là giáo viên tiếng Đức Das Leben A1.
-Hãy phân tích danh sách từ sau thành mảng JSON: "${raw}".
-Mỗi phần tử có dạng:
-{"article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "note": "mẹo nhớ ngắn"}`;
-        const items = await callGemini(prompt, true);
-        if (!Array.isArray(items) || !items.length) throw new Error('Không phân tích được danh sách từ.');
-        bulkParsedItems = items;
-        const preview = $('bulkPreviewArea');
-        preview.classList.remove('hidden');
-        preview.innerHTML = items.map((it, i) => `
-          <label class="preview-row">
-            <input type="checkbox" checked data-bulk-idx="${i}" />
-            <span class="art-pill art-${articleClass(it.article)}">${escapeHtml(it.article || '-')}</span>
-            <strong>${escapeHtml(it.word)}</strong>
-            <span class="muted">(${escapeHtml(it.plural || '-')})</span>
-            <span>— ${escapeHtml(it.meaning)}</span>
-          </label>
-        `).join('');
-        $('btnConfirmBulkAdd').classList.remove('hidden');
+        const payloadList = targets.map(({ item, idx }) => ({
+          idx,
+          article: item.article,
+          word: item.word,
+          plural: item.plural,
+          meaning: item.meaning,
+          type: item.type,
+          topic: item.topic,
+          einheit: item.einheit
+        }));
+        const prompt = `Bạn là giáo viên tiếng Đức theo giáo trình Das Leben A1 (Cornelsen).
+Cho danh sách từ vựng sau (một số trường đang bị trống ""), hãy CHỈ điền bổ sung các trường còn trống cho chính xác (giữ nguyên các trường đã có sẵn):
+Danh sách chủ đề gợi ý: ${JSON.stringify(appData.topics)}
+Dữ liệu:
+${JSON.stringify(payloadList)}
+
+Trả về mảng JSON với cùng các phần tử và khóa:
+[{"idx": 0, "article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "topic": "Chủ đề phù hợp", "einheit": "Einheit 1..12"}]`;
+
+        const filled = await callAI(prompt, true);
+        if (!Array.isArray(filled)) throw new Error('AI không trả về mảng hợp lệ.');
+
+        filled.forEach((f) => {
+          const item = bulkParsedItems[Number(f.idx)];
+          if (!item) return;
+          if (!item.article && ['der', 'die', 'das', 'Plural', ''].includes(f.article)) item.article = f.article;
+          if (!item.plural && f.plural) item.plural = f.plural === '-' ? '' : f.plural;
+          if (!item.type && ['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'].includes(f.type)) item.type = f.type;
+          if (!item.topic && f.topic) item.topic = f.topic;
+          if (!item.einheit && f.einheit) item.einheit = f.einheit;
+        });
+
+        // Sync completed pipe format back into textarea for transparency
+        $('bulkRawInput').value = bulkParsedItems.map((it) =>
+          `${it.article || '-'} | ${it.word} | ${it.plural || '-'} | ${it.meaning} | ${it.type || '-'} | ${it.topic || '-'} | ${it.einheit || '-'}`
+        ).join('\n');
+
+        renderBulkPreviewTable();
+        toast('AI đã tự điền xong các cột còn trống!', 'success');
       } catch (err) {
         toast(err.message, 'error');
       } finally {
         btn.disabled = false;
-        btn.textContent = '✨ Phân tích bằng AI';
+        btn.textContent = oldText;
       }
     });
 
     $('btnConfirmBulkAdd').addEventListener('click', () => {
-      const topic = $('bulkTopic').value;
-      const einheit = $('bulkEinheit').value;
+      const raw = $('bulkRawInput').value.trim();
+      if (!bulkParsedItems.length && raw) {
+        bulkParsedItems = parseBulkPipeInput(raw);
+      }
+      if (!bulkParsedItems.length) {
+        toast('Chưa có dữ liệu từ vựng để lưu.', 'warn');
+        return;
+      }
+
+      const checkedBoxes = $('bulkPreviewArea').querySelectorAll('input[type="checkbox"]:checked');
+      const indicesToAdd = checkedBoxes.length
+        ? Array.from(checkedBoxes).map((cb) => Number(cb.dataset.bulkIdx))
+        : bulkParsedItems.map((it, idx) => (it.valid ? idx : -1)).filter((i) => i >= 0);
+
       let count = 0;
-      $('bulkPreviewArea').querySelectorAll('input[type="checkbox"]:checked').forEach((cb) => {
-        const it = bulkParsedItems[Number(cb.dataset.bulkIdx)];
-        if (it && it.word) {
-          appData.vocab.unshift(createVocabEntry({ ...it, topic, einheit }));
-          count++;
+      indicesToAdd.forEach((idx) => {
+        const it = bulkParsedItems[idx];
+        if (!it || !it.valid) return;
+        const topic = it.topic || appData.topics[0] || 'Essen & Trinken';
+        if (topic && !appData.topics.includes(topic)) {
+          appData.topics.push(topic);
         }
+        appData.vocab.unshift(createVocabEntry({
+          article: it.article || '',
+          word: it.word,
+          plural: it.plural || '-',
+          meaning: it.meaning,
+          type: it.type || 'Danh từ',
+          topic,
+          einheit: it.einheit || 'Einheit 4'
+        }));
+        count++;
       });
+
       if (count) {
         saveData();
         renderVocabTab();
-        toast(`Đã thêm ${count} từ vựng mới vào kho!`, 'success');
+        renderReviewVocabStats();
+        $('bulkRawInput').value = '';
+        bulkParsedItems = [];
+        $('bulkPreviewSection').classList.add('hidden');
+        toast(`Đã lưu ${count} từ vựng mới vào kho!`, 'success');
+        closeModal('modalBulkVocab');
+      } else {
+        toast('Không có dòng hợp lệ nào (cần ít nhất Từ tiếng Đức và Nghĩa tiếng Việt).', 'warn');
       }
-      closeModal('modalBulkVocab');
     });
 
     // Passage Extraction Modal
@@ -1945,7 +2176,7 @@ Từ đoạn văn tiếng Đức sau, hãy trích xuất 6 đến 15 từ vựng
 """${text}"""
 Trả về mảng JSON:
 [{"article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "note": "mẹo nhớ ngắn"}]`;
-        const items = await callGemini(prompt, true);
+        const items = await callAI(prompt, true);
         if (!Array.isArray(items) || !items.length) throw new Error('Không tìm thấy từ vựng phù hợp.');
         passageParsedItems = items;
         const preview = $('passagePreviewArea');
@@ -2143,7 +2374,7 @@ Trả về JSON theo đúng cấu trúc sau (mỗi mảng có độ dài bằng 
   "ihr": [...],
   "sie/Sie": [...]
 }`;
-        const rows = await callGemini(prompt, true);
+        const rows = await callAI(prompt, true);
         buildNewVerbGrid(verbs, rows);
         toast('AI đã sinh bảng chia động từ chuẩn!', 'success');
       } catch (err) {
