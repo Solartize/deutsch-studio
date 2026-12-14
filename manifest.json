@@ -1,0 +1,20 @@
+{
+  "name": "Deutsch Studio - Das Leben A1-A2",
+  "short_name": "Deutsch Studio",
+  "description": "Ứng dụng học tiếng Đức chuẩn giáo trình Das Leben A1-A2: SRS 4 chặng, Luyện điền bảng Deklination/Konjugation, Phòng luyện phản xạ AI và Sổ tay lỗi ngữ pháp.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1120",
+  "theme_color": "#2563eb",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

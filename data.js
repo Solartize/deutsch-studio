@@ -89,12 +89,46 @@ window.DEUTSCH_DATA = {
     }
   },
 
+  DEKLINATION_POSSESSIV_TABLES: {
+    nominativ: {
+      title: 'Nominativ — Possessivartikel & Negativartikel (kein)',
+      columns: ['kein', 'mein', 'dein', 'sein', 'ihr', 'unser', 'euer'],
+      rows: [
+        { label: 'Maskulin (der)', values: ['kein', 'mein', 'dein', 'sein', 'ihr', 'unser', 'euer'] },
+        { label: 'Feminin (die)', values: ['keine', 'meine', 'deine', 'seine', 'ihre', 'unsere', 'eure'] },
+        { label: 'Neutral (das)', values: ['kein', 'mein', 'dein', 'sein', 'ihr', 'unser', 'euer'] },
+        { label: 'Plural (die)', values: ['keine', 'meine', 'deine', 'seine', 'ihre', 'unsere', 'eure'] }
+      ]
+    },
+    akkusativ: {
+      title: 'Akkusativ — Possessivartikel & Negativartikel (kein)',
+      columns: ['kein', 'mein', 'dein', 'sein', 'ihr', 'unser', 'euer'],
+      rows: [
+        { label: 'Maskulin (der)', values: ['keinen', 'meinen', 'deinen', 'seinen', 'ihren', 'unseren', 'euren'] },
+        { label: 'Feminin (die)', values: ['keine', 'meine', 'deine', 'seine', 'ihre', 'unsere', 'eure'] },
+        { label: 'Neutral (das)', values: ['kein', 'mein', 'dein', 'sein', 'ihr', 'unser', 'euer'] },
+        { label: 'Plural (die)', values: ['keine', 'meine', 'deine', 'seine', 'ihre', 'unsere', 'eure'] }
+      ]
+    },
+    dativ: {
+      title: 'Dativ — Possessivartikel & Negativartikel (kein)',
+      columns: ['kein', 'mein', 'dein', 'sein', 'ihr', 'unser', 'euer'],
+      rows: [
+        { label: 'Maskulin (der)', values: ['keinem', 'meinem', 'deinem', 'seinem', 'ihrem', 'unserem', 'eurem'] },
+        { label: 'Feminin (die)', values: ['keiner', 'meiner', 'deiner', 'seiner', 'ihrer', 'unserer', 'eurer'] },
+        { label: 'Neutral (das)', values: ['keinem', 'meinem', 'deinem', 'seinem', 'ihrem', 'unserem', 'eurem'] },
+        { label: 'Plural (die)', values: ['keinen', 'meinen', 'deinen', 'seinen', 'ihren', 'unseren', 'euren'] }
+      ]
+    }
+  },
+
   PRONOUNS: ['ich', 'du', 'er/sie/es', 'wir', 'ihr', 'sie/Sie'],
 
   DEFAULT_VERB_SETS: [
     {
       id: 'set-1',
       name: 'Bộ 1: Bất quy tắc & Khuyết thiếu cơ bản',
+      tense: 'praesens',
       isBuiltIn: true,
       verbs: ['fahren', 'waren', 'hatten', 'können', 'müssen', 'dürfen', 'sollen', 'wollen'],
       rows: {
@@ -109,6 +143,7 @@ window.DEUTSCH_DATA = {
     {
       id: 'set-2',
       name: 'Bộ 2: Đổi nguyên âm (a → ä, e → i/ie)',
+      tense: 'praesens',
       isBuiltIn: true,
       verbs: ['schlafen', 'lesen', 'sprechen', 'essen', 'geben', 'nehmen'],
       rows: {
@@ -123,6 +158,7 @@ window.DEUTSCH_DATA = {
     {
       id: 'set-3',
       name: 'Bộ 3: Động từ tách A1 (Trennbare Verben)',
+      tense: 'praesens',
       isBuiltIn: true,
       verbs: ['einkaufen', 'aufstehen', 'fernsehen', 'mitkommen'],
       rows: {
@@ -132,6 +168,61 @@ window.DEUTSCH_DATA = {
         'wir': ['kaufen ein', 'stehen auf', 'sehen fern', 'kommen mit'],
         'ihr': ['kauft ein', 'steht auf', 'seht fern', 'kommt mit'],
         'sie/Sie': ['kaufen ein', 'stehen auf', 'sehen fern', 'kommen mit']
+      }
+    },
+    {
+      id: 'set-perfekt-1',
+      name: 'Perfekt 1: Động từ thông dụng A1 (haben/sein + Partizip II)',
+      tense: 'perfekt',
+      layout: 'perfekt',
+      isBuiltIn: true,
+      columns: ['Trợ động từ (haben / sein)', 'Partizip II'],
+      perfektRows: [
+        { label: 'machen (làm)', values: ['haben', 'gemacht'] },
+        { label: 'kaufen (mua)', values: ['haben', 'gekauft'] },
+        { label: 'lernen (học)', values: ['haben', 'gelernt'] },
+        { label: 'arbeiten (làm việc)', values: ['haben', 'gearbeitet'] },
+        { label: 'gehen (đi bộ)', values: ['sein', 'gegangen'] },
+        { label: 'fahren (lái xe / đi xe)', values: ['sein', 'gefahren'] },
+        { label: 'kommen (đến)', values: ['sein', 'gekommen'] },
+        { label: 'essen (ăn)', values: ['haben', 'gegessen'] },
+        { label: 'trinken (uống)', values: ['haben', 'getrunken'] },
+        { label: 'schlafen (ngủ)', values: ['haben', 'geschlafen'] }
+      ]
+    },
+    {
+      id: 'set-perfekt-2',
+      name: 'Perfekt 2: Động từ tách & bất quy tắc A1-A2',
+      tense: 'perfekt',
+      layout: 'perfekt',
+      isBuiltIn: true,
+      columns: ['Trợ động từ (haben / sein)', 'Partizip II'],
+      perfektRows: [
+        { label: 'aufstehen (thức dậy)', values: ['sein', 'aufgestanden'] },
+        { label: 'einkaufen (đi mua sắm)', values: ['haben', 'eingekauft'] },
+        { label: 'anrufen (gọi điện)', values: ['haben', 'angerufen'] },
+        { label: 'fernsehen (xem tivi)', values: ['haben', 'ferngesehen'] },
+        { label: 'bleiben (ở lại)', values: ['sein', 'geblieben'] },
+        { label: 'fliegen (bay)', values: ['sein', 'geflogen'] },
+        { label: 'sprechen (nói)', values: ['haben', 'gesprochen'] },
+        { label: 'nehmen (lấy / dùng)', values: ['haben', 'genommen'] },
+        { label: 'finden (tìm thấy)', values: ['haben', 'gefunden'] },
+        { label: 'telefonieren (nói chuyện ĐT)', values: ['haben', 'telefoniert'] }
+      ]
+    },
+    {
+      id: 'set-praeteritum-1',
+      name: 'Präteritum: sein, haben & Modalverben (A1-A2)',
+      tense: 'praeteritum',
+      isBuiltIn: true,
+      verbs: ['sein', 'haben', 'können', 'müssen', 'dürfen', 'sollen', 'wollen', 'mögen'],
+      rows: {
+        'ich': ['war', 'hatte', 'konnte', 'musste', 'durfte', 'sollte', 'wollte', 'mochte'],
+        'du': ['warst', 'hattest', 'konntest', 'musstest', 'durftest', 'solltest', 'wolltest', 'mochtest'],
+        'er/sie/es': ['war', 'hatte', 'konnte', 'musste', 'durfte', 'sollte', 'wollte', 'mochte'],
+        'wir': ['waren', 'hatten', 'konnten', 'mussten', 'durften', 'sollten', 'wollten', 'mochten'],
+        'ihr': ['wart', 'hattet', 'konntet', 'musstet', 'durftet', 'solltet', 'wolltet', 'mochtet'],
+        'sie/Sie': ['waren', 'hatten', 'konnten', 'mussten', 'durften', 'sollten', 'wollten', 'mochten']
       }
     }
   ],

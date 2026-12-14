@@ -98,6 +98,34 @@
     });
   };
 
+  App.renderDailyStatsUI = () => {
+    const $ = App.$;
+    App.appData.stats = App.normalizeStats(App.appData.stats);
+    const s = App.appData.stats;
+    const pct = Math.min(100, Math.round((s.todayReviewed / s.dailyGoal) * 100));
+
+    const headerStreak = $('headerStreakBadge');
+    if (headerStreak) {
+      headerStreak.textContent = `🔥 ${s.streak} ngày`;
+      headerStreak.title = `Chuỗi học liên tiếp: ${s.streak} ngày (Kỷ lục: ${s.bestStreak} ngày) • Hôm nay: ${s.todayReviewed}/${s.dailyGoal} từ`;
+    }
+    const streakVal = $('dailyStreakValue');
+    if (streakVal) streakVal.textContent = `${s.streak} ngày`;
+    const bestVal = $('dailyBestStreak');
+    if (bestVal) bestVal.textContent = `Kỷ lục: ${s.bestStreak} ngày`;
+    const goalText = $('dailyGoalProgressText');
+    if (goalText) {
+      const doneIcon = s.todayReviewed >= s.dailyGoal ? '🎉 ' : '';
+      goalText.textContent = `${doneIcon}Hôm nay: ${s.todayReviewed} / ${s.dailyGoal} từ (${pct}%)`;
+    }
+    const goalFill = $('dailyGoalProgressFill');
+    if (goalFill) goalFill.style.width = `${pct}%`;
+    const goalInput = $('inputDailyGoal');
+    if (goalInput && document.activeElement !== goalInput) {
+      goalInput.value = s.dailyGoal;
+    }
+  };
+
   App.renderReviewVocabStats = () => {
     const $ = App.$;
     let cNew = 0, cDue = 0, cSched = 0, cMaster = 0, wrongSum = 0;
@@ -114,6 +142,7 @@
     $('statScheduled').textContent = cSched;
     $('statMastered').textContent = cMaster;
     $('statWrongTotal').textContent = wrongSum;
+    App.renderDailyStatsUI();
   };
 
   App.initActiveReviewMode = () => {
@@ -157,11 +186,15 @@
     const ac = App.articleClass(v.article);
     const speakPhrase = (v.article && v.article !== 'Plural' ? `${v.article} ` : '') + v.word;
     const artBadge = v.article ? `<span class="art-pill art-${ac}">${App.escapeHtml(v.article)}</span>` : '';
+    const nextPreview = App.getSrsNextPreview(v);
+    const srsBadgeText = v.status === 'mastered'
+      ? 'Đã thuộc'
+      : `SRS Chặng ${Number(v.srsLevel || 0)}/4`;
 
     container.innerHTML = `
       <div class="flashcard-wrap">
         <div class="flashcard-counter">
-          <span>Thẻ ${flashcardIndex + 1} / ${flashcardQueue.length}</span>
+          <span>Thẻ ${flashcardIndex + 1} / ${flashcardQueue.length} • <span class="meta-tag tag-srs">${srsBadgeText}</span></span>
           <span>${App.escapeHtml(v.einheit)} • ${App.escapeHtml(v.topic)}</span>
         </div>
         <div class="flashcard-scene" id="fcScene">
@@ -185,10 +218,10 @@
           </div>
         </div>
         <div class="fc-actions">
-          <button type="button" class="fc-rate-btn fc-rate-again" data-rate="again">1. Quên / Sai</button>
-          <button type="button" class="fc-rate-btn fc-rate-hard" data-rate="hard">2. Khó nhớ</button>
-          <button type="button" class="fc-rate-btn fc-rate-good" data-rate="good">3. Ôn sau 2 ngày</button>
-          <button type="button" class="fc-rate-btn fc-rate-master" data-rate="master">4. Đã thuộc</button>
+          <button type="button" class="fc-rate-btn fc-rate-again" data-rate="again">1. Quên / Sai<span class="fc-sub">Ôn lại ngay</span></button>
+          <button type="button" class="fc-rate-btn fc-rate-hard" data-rate="hard">2. Khó nhớ<span class="fc-sub">Lùi 1 chặng</span></button>
+          <button type="button" class="fc-rate-btn fc-rate-good" data-rate="good">3. ${App.escapeHtml(nextPreview.shortLabel)}<span class="fc-sub">${nextPreview.isMastered ? 'Hoàn thành SRS' : `Chặng ${nextPreview.nextLevel}/4`}</span></button>
+          <button type="button" class="fc-rate-btn fc-rate-master" data-rate="master">4. Đã thuộc<span class="fc-sub">Mastered</span></button>
         </div>
       </div>
     `;
@@ -209,21 +242,19 @@
     const item = App.appData.vocab.find((x) => x.id === vocabId);
     if (item) {
       if (rating === 'again') {
-        item.status = 'due';
-        item.nextReview = Date.now();
+        App.resetVocabSrs(item, false);
         item.wrongCount = (item.wrongCount || 0) + 1;
       } else if (rating === 'hard') {
-        item.status = 'due';
-        item.hard = true;
-        item.nextReview = Date.now();
+        App.resetVocabSrs(item, true);
       } else if (rating === 'good') {
-        item.status = 'scheduled';
-        item.nextReview = Date.now() + App.TWO_DAYS_MS;
+        App.advanceVocabSrs(item);
       } else if (rating === 'master') {
         item.status = 'mastered';
+        item.srsLevel = 4;
         item.hard = false;
         item.nextReview = 0;
       }
+      App.recordStudyProgress(1);
       App.saveData();
       App.renderReviewVocabStats();
     }
@@ -289,17 +320,21 @@
         if (isCorrect) {
           quizStats.correct++;
           btn.classList.add('correct');
-          if (target.status === 'new' || target.status === 'due') {
-            target.status = 'scheduled';
-            target.nextReview = Date.now() + App.TWO_DAYS_MS;
+          if (target.status !== 'mastered') {
+            const adv = App.advanceVocabSrs(target);
+            const nextEl = $('quizNextArea');
+            if (adv && nextEl && !nextEl.querySelector('.srs-next-hint')) {
+              nextEl.insertAdjacentHTML('afterbegin', `<div class="srs-next-hint muted small" style="margin-bottom:8px;">📅 Lịch ôn tiếp theo: <strong>${App.escapeHtml(adv.label)}</strong></div>`);
+            }
           }
         } else {
           btn.classList.add('wrong');
           target.wrongCount = (target.wrongCount || 0) + 1;
-          target.status = 'due';
+          App.resetVocabSrs(target, false);
           const rightBtn = container.querySelector(`.quiz-opt[data-opt-id="${target.id}"]`);
           if (rightBtn) rightBtn.classList.add('correct');
         }
+        App.recordStudyProgress(1);
         container.querySelectorAll('.quiz-opt').forEach((b) => (b.disabled = true));
         $('quizScoreText').textContent = `Đúng: ${quizStats.correct} / ${quizStats.total}`;
         App.saveData();
@@ -434,6 +469,12 @@
     if (correct) {
       speedState.score++;
       speedState.streak++;
+      if (item.status !== 'mastered') {
+        App.advanceVocabSrs(item);
+      }
+      App.recordStudyProgress(1);
+      App.saveData();
+      App.renderReviewVocabStats();
       if (fb) {
         fb.style.color = 'var(--success)';
         fb.textContent = `✅ Chính xác! ${item.article} ${item.word}`;
@@ -441,7 +482,8 @@
     } else {
       speedState.streak = 0;
       item.wrongCount = (item.wrongCount || 0) + 1;
-      item.status = 'due';
+      App.resetVocabSrs(item, false);
+      App.recordStudyProgress(1);
       App.saveData();
       App.renderReviewVocabStats();
       if (fb) {
@@ -655,21 +697,24 @@
     writtenState.lastCorrect = isCorrect;
     writtenState.answered++;
     writtenState.prevStatus = item.status;
+    writtenState.prevSrsLevel = Number(item.srsLevel || 0);
 
     inp.readOnly = true;
     inp.classList.add(isCorrect ? 'is-correct' : 'is-wrong');
 
+    let srsInfoLabel = '';
     if (isCorrect) {
       writtenState.correct++;
       if (item.status !== 'mastered') {
-        item.status = 'scheduled';
-        item.nextReview = Date.now() + App.TWO_DAYS_MS;
+        const adv = App.advanceVocabSrs(item);
+        if (adv) srsInfoLabel = adv.label;
       }
     } else {
       item.wrongCount = (item.wrongCount || 0) + 1;
-      item.status = 'due';
+      App.resetVocabSrs(item, false);
     }
 
+    App.recordStudyProgress(1);
     App.saveData();
     App.renderReviewVocabStats();
     updateWrittenProgress();
@@ -689,6 +734,7 @@
         ${item.plural && item.plural !== '-' ? `<span class="muted"> (Pl.: ${App.escapeHtml(item.plural)})</span>` : ''}
         — ${App.escapeHtml(item.meaning)}
       </div>
+      ${srsInfoLabel ? `<div class="muted small" style="margin-top: 4px;">📅 Lịch ôn tiếp theo: <strong>${App.escapeHtml(srsInfoLabel)}</strong></div>` : ''}
       ${item.note ? `<div class="muted small" style="margin-top: 4px;">💡 ${App.escapeHtml(item.note)}</div>` : ''}
     `;
 
@@ -702,11 +748,14 @@
       $('btnWrittenOverride').addEventListener('click', () => {
         writtenState.correct++;
         item.wrongCount = Math.max(0, (item.wrongCount || 0) - 1);
+        item.srsLevel = writtenState.prevSrsLevel || 0;
         if (writtenState.prevStatus === 'mastered') {
           item.status = 'mastered';
+          item.srsLevel = 4;
+          item.nextReview = 0;
         } else {
-          item.status = 'scheduled';
-          item.nextReview = Date.now() + App.TWO_DAYS_MS;
+          item.status = writtenState.prevStatus;
+          App.advanceVocabSrs(item);
         }
         App.saveData();
         App.renderReviewVocabStats();
@@ -878,21 +927,24 @@
     dictationState.lastCorrect = isCorrect;
     dictationState.answered++;
     dictationState.prevStatus = item.status;
+    dictationState.prevSrsLevel = Number(item.srsLevel || 0);
 
     inp.readOnly = true;
     inp.classList.add(isCorrect ? 'is-correct' : 'is-wrong');
 
+    let srsInfoLabel = '';
     if (isCorrect) {
       dictationState.correct++;
       if (item.status !== 'mastered') {
-        item.status = 'scheduled';
-        item.nextReview = Date.now() + App.TWO_DAYS_MS;
+        const adv = App.advanceVocabSrs(item);
+        if (adv) srsInfoLabel = adv.label;
       }
     } else {
       item.wrongCount = (item.wrongCount || 0) + 1;
-      item.status = 'due';
+      App.resetVocabSrs(item, false);
     }
 
+    App.recordStudyProgress(1);
     App.saveData();
     App.renderReviewVocabStats();
     updateDictationProgress();
@@ -911,6 +963,7 @@
         ${item.plural && item.plural !== '-' ? `<span class="muted"> (Pl.: ${App.escapeHtml(item.plural)})</span>` : ''}
         — ${App.escapeHtml(item.meaning)}
       </div>
+      ${srsInfoLabel ? `<div class="muted small" style="margin-top: 4px;">📅 Lịch ôn tiếp theo: <strong>${App.escapeHtml(srsInfoLabel)}</strong></div>` : ''}
       ${item.note ? `<div class="muted small" style="margin-top: 4px;">💡 ${App.escapeHtml(item.note)}</div>` : ''}
     `;
 
@@ -924,11 +977,14 @@
       $('btnDictOverride').addEventListener('click', () => {
         dictationState.correct++;
         item.wrongCount = Math.max(0, (item.wrongCount || 0) - 1);
+        item.srsLevel = dictationState.prevSrsLevel || 0;
         if (dictationState.prevStatus === 'mastered') {
           item.status = 'mastered';
+          item.srsLevel = 4;
+          item.nextReview = 0;
         } else {
-          item.status = 'scheduled';
-          item.nextReview = Date.now() + App.TWO_DAYS_MS;
+          item.status = dictationState.prevStatus;
+          App.advanceVocabSrs(item);
         }
         App.saveData();
         App.renderReviewVocabStats();
@@ -1039,5 +1095,21 @@
       App.initActiveReviewMode();
       App.toast('Đã thoát chế độ ôn nhóm từ tự chọn.', 'info');
     });
+
+    const btnSaveGoal = $('btnSaveDailyGoal');
+    if (btnSaveGoal) {
+      btnSaveGoal.addEventListener('click', () => {
+        const val = parseInt($('inputDailyGoal').value, 10);
+        if (Number.isNaN(val) || val < 1 || val > 500) {
+          App.toast('Mục tiêu ngày cần từ 1 đến 500 từ.', 'warn');
+          return;
+        }
+        App.appData.stats = App.normalizeStats(App.appData.stats);
+        App.appData.stats.dailyGoal = val;
+        App.saveData();
+        App.renderDailyStatsUI();
+        App.toast(`Đã cập nhật mục tiêu ngày: ${val} từ/ngày!`, 'success');
+      });
+    }
   };
 })();

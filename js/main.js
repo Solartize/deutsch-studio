@@ -63,6 +63,7 @@
     else if (tabName === 'tables') App.renderTableExercise();
     else if (tabName === 'grammar') App.renderGrammarTab();
     else if (tabName === 'review-grammar') App.renderGrammarReviewTab();
+    else if (tabName === 'practice-ai' && App.renderPracticeAiTab) App.renderPracticeAiTab();
   };
 
   App.renderAll = () => {
@@ -71,8 +72,10 @@
     App.renderReviewVocabStats();
     App.populateVerbSetSelect();
     App.renderGrammarTab();
+    if (App.renderAiErrorNotebook) App.renderAiErrorNotebook();
     if (App.ui.activeTab === 'tables') App.renderTableExercise();
     if (App.ui.activeTab === 'review-grammar') App.renderGrammarReviewTab();
+    if (App.ui.activeTab === 'practice-ai' && App.renderPracticeAiTab) App.renderPracticeAiTab();
   };
 
   // ==================== GLOBAL EVENTS ====================
@@ -130,8 +133,16 @@
     App.bindReviewEvents();
     App.bindTableEvents();
     App.bindGrammarEvents();
+    if (App.bindPracticeAiEvents) App.bindPracticeAiEvents();
 
     App.renderAll();
+
+    // Register PWA Service Worker
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch((err) => {
+        console.warn('Service Worker registration skipped:', err);
+      });
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

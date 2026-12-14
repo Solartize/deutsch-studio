@@ -12,7 +12,9 @@
 
   let tableState = {
     category: 'deklination',
+    deklinationMode: 'basic', // 'basic' | 'possessiv'
     deklinationCase: 'nominativ',
+    konjugationTense: 'all', // 'all' | 'praesens' | 'perfekt' | 'praeteritum'
     verbSetId: 'set-1',
     blankRatio: 0.4,
     lastFocusedInput: null,
@@ -23,10 +25,21 @@
     return [...window.DEUTSCH_DATA.DEFAULT_VERB_SETS, ...App.appData.customVerbSets];
   };
 
+  App.getFilteredVerbSets = () => {
+    const all = App.getAllVerbSets();
+    if (tableState.konjugationTense === 'all') return all;
+    return all.filter((s) => (s.tense || 'praesens') === tableState.konjugationTense);
+  };
+
   App.populateVerbSetSelect = () => {
     const $ = App.$;
     const sel = $('verbSetSelect');
-    const sets = App.getAllVerbSets();
+    const sets = App.getFilteredVerbSets();
+    if (!sets.length) {
+      sel.innerHTML = `<option value="">(Chưa có bộ động từ)</option>`;
+      $('btnDeleteVerbSet').classList.add('hidden');
+      return;
+    }
     sel.innerHTML = sets.map((s) => `<option value="${App.escapeHtml(s.id)}">${App.escapeHtml(s.name)}</option>`).join('');
     if (!sets.some((s) => s.id === tableState.verbSetId)) {
       tableState.verbSetId = sets[0].id;
@@ -37,9 +50,12 @@
   };
 
   function getCurrentTableScoreKey() {
-    return tableState.category === 'deklination'
-      ? `deklination:${tableState.deklinationCase}`
-      : `konjugation:${tableState.verbSetId}`;
+    if (tableState.category === 'deklination') {
+      return tableState.deklinationMode === 'possessiv'
+        ? `deklination:possessiv:${tableState.deklinationCase}`
+        : `deklination:${tableState.deklinationCase}`;
+    }
+    return `konjugation:${tableState.verbSetId}`;
   }
 
   function formatLastScoreBadge(scoreKey) {
@@ -86,28 +102,44 @@
     let html = '';
 
     if (tableState.category === 'deklination') {
+      const tableSource = tableState.deklinationMode === 'possessiv'
+        ? window.DEUTSCH_DATA.DEKLINATION_POSSESSIV_TABLES
+        : window.DEUTSCH_DATA.DEKLINATION_TABLES;
       const casesToRender = tableState.deklinationCase === 'all'
         ? ['nominativ', 'akkusativ', 'dativ']
         : [tableState.deklinationCase];
 
       casesToRender.forEach((caseKey, idx) => {
-        const tbl = window.DEUTSCH_DATA.DEKLINATION_TABLES[caseKey];
+        const tbl = tableSource[caseKey];
+        if (!tbl) return;
         if (idx === 0) {
           html += `<div class="drill-title-row"><div class="drill-section-title">${App.escapeHtml(tbl.title)}</div>${scoreBadge}</div>`;
         } else {
           html += `<div class="drill-section-title">${App.escapeHtml(tbl.title)}</div>`;
         }
-        html += buildDrillTableHtml(tbl.columns, tbl.rows.map((r) => ({ label: r.label, values: r.values })), caseKey, ratio);
+        html += buildDrillTableHtml(tbl.columns, tbl.rows.map((r) => ({ label: r.label, values: r.values })), `${tableState.deklinationMode}_${caseKey}`, ratio);
       });
     } else {
       App.populateVerbSetSelect();
-      const set = App.getAllVerbSets().find((s) => s.id === tableState.verbSetId) || App.getAllVerbSets()[0];
-      const rows = window.DEUTSCH_DATA.PRONOUNS.map((p) => ({
-        label: p,
-        values: set.rows[p] || set.verbs.map(() => '')
-      }));
-      html += `<div class="drill-title-row"><div class="drill-section-title">${App.escapeHtml(set.name)}</div>${scoreBadge}</div>`;
-      html += buildDrillTableHtml(set.verbs, rows, set.id, ratio);
+      const filteredSets = App.getFilteredVerbSets();
+      const set = filteredSets.find((s) => s.id === tableState.verbSetId) || filteredSets[0];
+      if (set) {
+        html += `<div class="drill-title-row"><div class="drill-section-title">${App.escapeHtml(set.name)}</div>${scoreBadge}</div>`;
+        if (set.layout === 'perfekt' && Array.isArray(set.perfektRows)) {
+          html += buildDrillTableHtml(
+            set.columns || ['Trợ động từ (haben / sein)', 'Partizip II'],
+            set.perfektRows.map((r) => ({ label: r.label, values: r.values })),
+            set.id,
+            ratio
+          );
+        } else {
+          const rows = window.DEUTSCH_DATA.PRONOUNS.map((p) => ({
+            label: p,
+            values: set.rows[p] || set.verbs.map(() => '')
+          }));
+          html += buildDrillTableHtml(set.verbs, rows, set.id, ratio);
+        }
+      }
     }
 
     container.innerHTML = html;
@@ -254,6 +286,17 @@
       App.renderTableExercise();
     });
 
+    const dekTypeBtns = $('deklinationTypeBtns');
+    if (dekTypeBtns) {
+      dekTypeBtns.addEventListener('click', (e) => {
+        const btn = e.target.closest('.pill-btn');
+        if (!btn) return;
+        tableState.deklinationMode = btn.dataset.dekType;
+        dekTypeBtns.querySelectorAll('.pill-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        App.renderTableExercise();
+      });
+    }
+
     $('deklinationCaseBtns').addEventListener('click', (e) => {
       const btn = e.target.closest('.pill-btn');
       if (!btn) return;
@@ -261,6 +304,17 @@
       $('deklinationCaseBtns').querySelectorAll('.pill-btn').forEach((b) => b.classList.toggle('active', b === btn));
       App.renderTableExercise();
     });
+
+    const konjTenseBtns = $('konjugationTenseBtns');
+    if (konjTenseBtns) {
+      konjTenseBtns.addEventListener('click', (e) => {
+        const btn = e.target.closest('.pill-btn');
+        if (!btn) return;
+        tableState.konjugationTense = btn.dataset.tense;
+        konjTenseBtns.querySelectorAll('.pill-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        App.renderTableExercise();
+      });
+    }
 
     $('verbSetSelect').addEventListener('change', (e) => {
       tableState.verbSetId = e.target.value;
@@ -325,7 +379,7 @@ Trả về JSON theo đúng cấu trúc sau (mỗi mảng có độ dài bằng 
   "ihr": [...],
   "sie/Sie": [...]
 }`;
-        const rows = await App.callAI(prompt, true);
+        const rows = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 700 });
         buildNewVerbGrid(verbs, rows);
         App.toast('AI đã sinh bảng chia động từ chuẩn!', 'success');
       } catch (err) {

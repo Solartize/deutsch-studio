@@ -12,22 +12,89 @@
 
   App.STORAGE_KEY = 'deutsch_studio_data_v1';
   App.SETTINGS_KEY = 'deutsch_studio_settings_v1';
-  App.TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+  App.DAY_MS = 24 * 60 * 60 * 1000;
+  App.SRS_INTERVALS_DAYS = [1, 3, 7, 14];
   App.GIST_FILENAME = 'deutsch-studio-a1-backup.json';
+
+  App.getTodayKey = () => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  App.getYesterdayKey = () => {
+    const d = new Date(Date.now() - App.DAY_MS);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  App.createDefaultStats = () => ({
+    streak: 0,
+    bestStreak: 0,
+    lastStudyDate: '',
+    dailyGoal: 20,
+    todayDate: App.getTodayKey(),
+    todayReviewed: 0
+  });
+
+  App.normalizeStats = (raw) => {
+    const base = App.createDefaultStats();
+    const s = raw && typeof raw === 'object' ? { ...base, ...raw } : base;
+    const today = App.getTodayKey();
+    const yesterday = App.getYesterdayKey();
+
+    s.dailyGoal = Math.max(1, Math.min(500, Number(s.dailyGoal) || 20));
+    s.streak = Math.max(0, Number(s.streak) || 0);
+    s.bestStreak = Math.max(s.streak, Number(s.bestStreak) || 0);
+    s.todayReviewed = Math.max(0, Number(s.todayReviewed) || 0);
+
+    if (s.todayDate !== today) {
+      s.todayDate = today;
+      s.todayReviewed = 0;
+    }
+    if (s.lastStudyDate && s.lastStudyDate !== today && s.lastStudyDate !== yesterday) {
+      s.streak = 0;
+    }
+    return s;
+  };
+
+  App.normalizeAiErrorLogs = (raw) => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((it) => it && typeof it === 'object' && String(it.errorText || '').trim())
+      .map((it) => ({
+        id: it.id || App.uid('err'),
+        errorText: String(it.errorText || '').trim(),
+        count: Math.max(1, Number(it.count) || 1),
+        wrongExample: String(it.wrongExample || '').trim(),
+        correctExample: String(it.correctExample || '').trim(),
+        source: String(it.source || 'Ôn Tập Ngữ Pháp').trim(),
+        topic: String(it.topic || '').trim(),
+        updatedAt: it.updatedAt || new Date().toISOString()
+      }));
+  };
 
   // ==================== SHARED STATE ====================
   App.appData = {
-    version: 1,
+    version: 2,
     updatedAt: new Date().toISOString(),
     topics: [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
     vocab: [],
     grammar: [],
     customVerbSets: [],
-    tableScores: {}
+    tableScores: {},
+    stats: App.createDefaultStats(),
+    aiErrorLogs: []
   };
 
   App.settings = {
     theme: 'dark',
+    aiProvider: 'gemini',
+    geminiApiKey: '',
     openrouterApiKey: '',
     githubToken: '',
     gistId: '',
@@ -160,6 +227,15 @@
   };
 
   App.createVocabEntry = (raw) => {
+    const status = raw.status || 'new';
+    let srsLevel = 0;
+    if (raw.srsLevel !== undefined && raw.srsLevel !== null && !Number.isNaN(Number(raw.srsLevel))) {
+      srsLevel = Math.max(0, Math.min(4, Math.floor(Number(raw.srsLevel))));
+    } else if (status === 'mastered') {
+      srsLevel = 4;
+    } else if (status === 'scheduled') {
+      srsLevel = 1;
+    }
     return {
       id: raw.id || App.uid('v'),
       article: raw.article ?? '',
@@ -170,12 +246,157 @@
       topic: raw.topic || App.appData.topics[0] || 'Essen & Trinken',
       einheit: raw.einheit || 'Einheit 4',
       note: (raw.note || '').trim(),
-      status: raw.status || 'new',
-      nextReview: raw.nextReview || 0,
+      status,
+      srsLevel,
+      nextReview: Number(raw.nextReview || 0),
       wrongCount: Number(raw.wrongCount || 0),
       hard: Boolean(raw.hard),
       createdAt: raw.createdAt || new Date().toISOString()
     };
+  };
+
+  App.getSrsNextPreview = (item) => {
+    const lvl = Math.max(0, Math.min(4, Number(item?.srsLevel || 0)));
+    if (item?.status === 'mastered' || lvl >= 4) {
+      return {
+        currentLevel: lvl,
+        nextLevel: 4,
+        days: 0,
+        isMastered: true,
+        shortLabel: 'Đã thuộc',
+        fullLabel: 'Lên Đã thuộc (Mastered)'
+      };
+    }
+    const days = App.SRS_INTERVALS_DAYS[lvl];
+    const nextLevel = lvl + 1;
+    return {
+      currentLevel: lvl,
+      nextLevel,
+      days,
+      isMastered: false,
+      shortLabel: `Ôn sau ${days} ngày`,
+      fullLabel: `Ôn sau ${days} ngày (Chặng ${nextLevel}/4)`
+    };
+  };
+
+  App.advanceVocabSrs = (item) => {
+    if (!item) return null;
+    if (item.status === 'mastered') {
+      item.srsLevel = 4;
+      item.nextReview = 0;
+      item.hard = false;
+      return { status: 'mastered', srsLevel: 4, days: 0, label: 'Đã thuộc' };
+    }
+    const lvl = Math.max(0, Math.min(4, Number(item.srsLevel || 0)));
+    if (lvl < App.SRS_INTERVALS_DAYS.length) {
+      const days = App.SRS_INTERVALS_DAYS[lvl];
+      item.srsLevel = lvl + 1;
+      item.status = 'scheduled';
+      item.nextReview = Date.now() + days * App.DAY_MS;
+      item.hard = false;
+      return {
+        status: 'scheduled',
+        srsLevel: item.srsLevel,
+        days,
+        label: `Ôn sau ${days} ngày (Chặng ${item.srsLevel}/4)`
+      };
+    }
+    item.srsLevel = 4;
+    item.status = 'mastered';
+    item.nextReview = 0;
+    item.hard = false;
+    return { status: 'mastered', srsLevel: 4, days: 0, label: 'Đã thuộc (Mastered)' };
+  };
+
+  App.resetVocabSrs = (item, markHard = false) => {
+    if (!item) return;
+    if (markHard) {
+      item.srsLevel = Math.max(0, Number(item.srsLevel || 0) - 1);
+      item.hard = true;
+    } else {
+      item.srsLevel = 0;
+    }
+    item.status = 'due';
+    item.nextReview = Date.now();
+  };
+
+  App.recordStudyProgress = (count = 1) => {
+    App.appData.stats = App.normalizeStats(App.appData.stats);
+    const s = App.appData.stats;
+    const today = App.getTodayKey();
+    const yesterday = App.getYesterdayKey();
+
+    s.todayDate = today;
+    s.todayReviewed += Math.max(1, Number(count) || 1);
+
+    if (s.lastStudyDate === today) {
+      if (s.streak < 1) s.streak = 1;
+    } else if (s.lastStudyDate === yesterday) {
+      s.streak = (s.streak || 0) + 1;
+    } else {
+      s.streak = 1;
+    }
+    s.lastStudyDate = today;
+    if (s.streak > s.bestStreak) s.bestStreak = s.streak;
+
+    if (typeof App.renderDailyStatsUI === 'function') {
+      App.renderDailyStatsUI();
+    }
+  };
+
+  App.logAiErrors = (errors, meta = {}) => {
+    if (!Array.isArray(errors) || !errors.length) return 0;
+    if (!Array.isArray(App.appData.aiErrorLogs)) App.appData.aiErrorLogs = [];
+
+    const wrongExample = String(meta.wrongExample || '').trim();
+    const correctExample = String(meta.correctExample || '').trim();
+    const source = String(meta.source || 'Ôn Tập Ngữ Pháp').trim();
+    const topic = String(meta.topic || '').trim();
+    const nowIso = new Date().toISOString();
+
+    let logged = 0;
+    errors.forEach((rawErr) => {
+      const text = String(rawErr || '').trim();
+      if (!text || text.length < 3) return;
+      const key = text.toLowerCase().replace(/\s+/g, ' ');
+      const existingIdx = App.appData.aiErrorLogs.findIndex(
+        (e) => e.errorText.toLowerCase().replace(/\s+/g, ' ') === key
+      );
+      if (existingIdx >= 0) {
+        const entry = App.appData.aiErrorLogs[existingIdx];
+        entry.count = (entry.count || 1) + 1;
+        if (wrongExample) entry.wrongExample = wrongExample;
+        if (correctExample) entry.correctExample = correctExample;
+        entry.source = source;
+        if (topic) entry.topic = topic;
+        entry.updatedAt = nowIso;
+        App.appData.aiErrorLogs.splice(existingIdx, 1);
+        App.appData.aiErrorLogs.unshift(entry);
+      } else {
+        App.appData.aiErrorLogs.unshift({
+          id: App.uid('err'),
+          errorText: text,
+          count: 1,
+          wrongExample,
+          correctExample,
+          source,
+          topic,
+          updatedAt: nowIso
+        });
+      }
+      logged++;
+    });
+
+    if (logged > 0) {
+      if (App.appData.aiErrorLogs.length > 100) {
+        App.appData.aiErrorLogs = App.appData.aiErrorLogs.slice(0, 100);
+      }
+      App.saveData();
+      if (typeof App.renderAiErrorNotebook === 'function') {
+        App.renderAiErrorNotebook();
+      }
+    }
+    return logged;
   };
 
   App.getVocabEffectiveStatus = (item) => {
@@ -208,17 +429,21 @@
       if (savedData) {
         const parsed = JSON.parse(savedData);
         App.appData = {
-          version: 1,
+          version: 2,
           updatedAt: parsed.updatedAt || new Date().toISOString(),
           topics: Array.isArray(parsed.topics) && parsed.topics.length ? parsed.topics : [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
           vocab: Array.isArray(parsed.vocab) ? parsed.vocab.map(App.createVocabEntry) : [],
           grammar: Array.isArray(parsed.grammar) ? parsed.grammar : [],
           customVerbSets: Array.isArray(parsed.customVerbSets) ? parsed.customVerbSets : [],
-          tableScores: parsed.tableScores && typeof parsed.tableScores === 'object' ? parsed.tableScores : {}
+          tableScores: parsed.tableScores && typeof parsed.tableScores === 'object' ? parsed.tableScores : {},
+          stats: App.normalizeStats(parsed.stats),
+          aiErrorLogs: App.normalizeAiErrorLogs(parsed.aiErrorLogs)
         };
       } else {
         App.appData.vocab = window.DEUTSCH_DATA.SAMPLE_VOCAB.map(App.createVocabEntry);
         App.appData.grammar = JSON.parse(JSON.stringify(window.DEUTSCH_DATA.SAMPLE_GRAMMAR));
+        App.appData.stats = App.createDefaultStats();
+        App.appData.aiErrorLogs = [];
         App.saveData(false);
       }
     } catch (e) {
@@ -251,7 +476,10 @@
   };
 
   App.updateHeaderDots = () => {
-    App.$('apiStatusDot').classList.toggle('connected', Boolean(App.settings.openrouterApiKey));
+    App.$('apiStatusDot').classList.toggle(
+      'connected',
+      Boolean(App.settings.geminiApiKey || App.settings.openrouterApiKey)
+    );
     App.$('syncStatusDot').classList.toggle('connected', Boolean(App.settings.githubToken && App.settings.gistId));
   };
 
@@ -475,8 +703,16 @@
       }
       lines.push('');
     });
+    if (App.appData.aiErrorLogs?.length) {
+      lines.push('', `3. SỔ TAY LỖI HAY GẶP AI (${App.appData.aiErrorLogs.length} lỗi)`, '----------------------------------------');
+      App.appData.aiErrorLogs.forEach((e, i) => {
+        lines.push(`${i + 1}. [Mắc ${e.count} lần | ${e.source}] ${e.errorText}`);
+        if (e.wrongExample) lines.push(`   Sai: ${e.wrongExample}`);
+        if (e.correctExample) lines.push(`   Đúng: ${e.correctExample}`);
+      });
+    }
     const stamp = new Date().toISOString().slice(0, 10);
-    App.downloadFile(`deutsch-studio-a1-${stamp}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
+    App.downloadFile(`deutsch-studio-a1-a2-${stamp}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
     App.toast('Đã xuất file TXT.', 'success');
   };
 
@@ -485,13 +721,15 @@
       throw new Error('File JSON không hợp lệ.');
     }
     App.appData = {
-      version: 1,
+      version: 2,
       updatedAt: imported.updatedAt || new Date().toISOString(),
       topics: Array.isArray(imported.topics) && imported.topics.length ? imported.topics : [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
       vocab: Array.isArray(imported.vocab) ? imported.vocab.map(App.createVocabEntry) : [],
       grammar: Array.isArray(imported.grammar) ? imported.grammar : [],
       customVerbSets: Array.isArray(imported.customVerbSets) ? imported.customVerbSets : [],
-      tableScores: imported.tableScores && typeof imported.tableScores === 'object' ? imported.tableScores : {}
+      tableScores: imported.tableScores && typeof imported.tableScores === 'object' ? imported.tableScores : {},
+      stats: App.normalizeStats(imported.stats),
+      aiErrorLogs: App.normalizeAiErrorLogs(imported.aiErrorLogs)
     };
     App.saveData(false);
     App.renderAll();

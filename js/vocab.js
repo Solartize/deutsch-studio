@@ -120,6 +120,7 @@
             <span class="tag-einheit">${App.escapeHtml(v.einheit)}</span>
             ${v.wrongCount > 0 ? `<span class="meta-tag tag-wrong">Sai ${v.wrongCount} lần</span>` : ''}
             ${v.hard ? `<span class="meta-tag tag-hard">★ Khó nhớ</span>` : ''}
+            ${v.status === 'scheduled' && v.srsLevel > 0 ? `<span class="meta-tag tag-srs">SRS Chặng ${v.srsLevel}/4</span>` : ''}
           </div>
           ${v.note ? `<div class="vocab-note">💡 ${App.escapeHtml(v.note)}</div>` : ''}
           <div class="vocab-card-actions">
@@ -192,15 +193,20 @@ Trả về JSON duy nhất với các khóa:
   "type": "Danh từ" | "Động từ" | "Tính từ" | "Trạng từ" | "Cụm từ",
   "note": "1 mẹo nhớ hoặc ví dụ A1 rất ngắn bằng tiếng Việt/Đức"
 }`;
-      const res = await App.callAI(prompt, true);
-      $('vocabArticle').value = ['der', 'die', 'das', 'Plural', ''].includes(res.article) ? res.article : '';
-      if (res.word) $('vocabWord').value = res.word;
-      $('vocabPlural').value = res.plural || '-';
-      if (res.meaning) $('vocabMeaning').value = res.meaning;
-      if (['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'].includes(res.type)) {
-        $('vocabType').value = res.type;
+      const rawRes = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 600 });
+      const res = Array.isArray(rawRes) ? rawRes[0] : rawRes;
+      if (!res || typeof res !== 'object') {
+        throw new Error('Dữ liệu AI trả về không đúng định dạng JSON.');
       }
-      if (res.note) $('vocabNote').value = res.note;
+      const normArt = String(res.article || '').trim();
+      const validArticle = ['der', 'die', 'das', 'Plural', ''].includes(normArt) ? normArt : '';
+      const validType = ['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'].includes(res.type) ? res.type : '';
+      $('vocabArticle').value = validType && validType !== 'Danh từ' ? '' : validArticle;
+      if (res.word) $('vocabWord').value = String(res.word).trim();
+      $('vocabPlural').value = res.plural ? String(res.plural).trim() : '-';
+      if (res.meaning) $('vocabMeaning').value = String(res.meaning).trim();
+      if (validType) $('vocabType').value = validType;
+      if (res.note) $('vocabNote').value = String(res.note).trim();
       App.toast('AI đã điền thông tin từ vựng!', 'success');
     } catch (err) {
       App.toast(err.message, 'error');
@@ -343,11 +349,23 @@ Trả về JSON duy nhất với các khóa:
   App.bindVocabEvents = () => {
     const $ = App.$;
 
-    // Quick Umlaut hint buttons in Vocab Form
+    // Quick Umlaut hint buttons in Vocab Form (tracks last focused German input: vocabWord / vocabPlural / vocabNote)
+    let lastFocusedVocabInput = $('vocabWord');
+    ['vocabWord', 'vocabPlural', 'vocabNote'].forEach((fieldId) => {
+      const el = $(fieldId);
+      if (el) {
+        el.addEventListener('focus', () => {
+          lastFocusedVocabInput = el;
+        });
+      }
+    });
     document.querySelectorAll('.umlaut-hint-row button, .umlaut-mini button').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetId = btn.parentElement.dataset.target;
-        App.insertCharAtCursor($(targetId), btn.dataset.char);
+        const targetEl = (targetId === 'vocabWord' && lastFocusedVocabInput)
+          ? lastFocusedVocabInput
+          : $(targetId);
+        App.insertCharAtCursor(targetEl, btn.dataset.char);
       });
     });
 
@@ -494,6 +512,7 @@ Trả về JSON duy nhất với các khóa:
       App.appData.vocab.forEach((v) => {
         if (selectedVocabIds.has(v.id)) {
           v.status = 'mastered';
+          v.srsLevel = 4;
           v.nextReview = 0;
           updated++;
         }
@@ -538,7 +557,10 @@ Trả về JSON duy nhất với các khóa:
       if (!item) return;
 
       if (action === 'toggle-master') {
-        item.status = item.status === 'mastered' ? 'new' : 'mastered';
+        const becomingMastered = item.status !== 'mastered';
+        item.status = becomingMastered ? 'mastered' : 'new';
+        item.srsLevel = becomingMastered ? 4 : 0;
+        item.nextReview = 0;
         App.saveData();
         App.renderVocabTab();
         App.renderReviewVocabStats();
@@ -618,7 +640,10 @@ ${JSON.stringify(payloadList)}
 Trả về mảng JSON với cùng các phần tử và khóa:
 [{"idx": 0, "article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "topic": "Chủ đề phù hợp", "einheit": "Einheit 1..16"}]`;
 
-        const filled = await App.callAI(prompt, true);
+        const rawFilled = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 800 });
+        const filled = Array.isArray(rawFilled)
+          ? rawFilled
+          : (Array.isArray(rawFilled?.items) ? rawFilled.items : (Array.isArray(rawFilled?.data) ? rawFilled.data : null));
         if (!Array.isArray(filled)) throw new Error('AI không trả về mảng hợp lệ.');
 
         filled.forEach((f) => {
@@ -729,8 +754,27 @@ Từ đoạn văn tiếng Đức sau, hãy trích xuất 6 đến 15 từ vựng
 """${text}"""
 Trả về mảng JSON:
 [{"article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "note": "mẹo nhớ ngắn"}]`;
-        const items = await App.callAI(prompt, true);
-        if (!Array.isArray(items) || !items.length) throw new Error('Không tìm thấy từ vựng phù hợp.');
+        const rawItems = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 800 });
+        const list = Array.isArray(rawItems)
+          ? rawItems
+          : (Array.isArray(rawItems?.items) ? rawItems.items : (Array.isArray(rawItems?.vocab) ? rawItems.vocab : rawItems?.words));
+        if (!Array.isArray(list) || !list.length) throw new Error('Không tìm thấy từ vựng phù hợp.');
+        const validTypes = ['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'];
+        const items = list
+          .filter((it) => it && typeof it === 'object' && String(it.word || '').trim())
+          .map((it) => {
+            const art = String(it.article || '').trim();
+            const type = validTypes.includes(it.type) ? it.type : 'Danh từ';
+            return {
+              article: ['der', 'die', 'das', 'Plural', ''].includes(art) ? (type !== 'Danh từ' ? '' : art) : '',
+              word: String(it.word).trim(),
+              plural: String(it.plural || '-').trim() || '-',
+              meaning: String(it.meaning || '').trim(),
+              type,
+              note: String(it.note || '').trim()
+            };
+          });
+        if (!items.length) throw new Error('Không tìm thấy từ vựng phù hợp.');
         passageParsedItems = items;
         const preview = $('passagePreviewArea');
         preview.classList.remove('hidden');

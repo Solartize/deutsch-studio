@@ -167,12 +167,27 @@ Trả về JSON duy nhất:
     {"vi": "Câu tiếng Việt 5", "de": "Câu dịch tiếng Đức chuẩn 5."}
   ]
 }`;
-      const res = await App.callAI(prompt, true);
-      if (res.formula) $('grammarFormula').value = res.formula;
-      if (res.explanation) $('grammarExplanation').value = res.explanation;
-      if (res.einheit) $('grammarEinheit').value = res.einheit;
-      if (Array.isArray(res.examples)) $('grammarExamples').value = res.examples.join('\n');
-      $('grammarForm').dataset.aiSentences = JSON.stringify(res.sentences || []);
+      const rawRes = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 800 });
+      const res = Array.isArray(rawRes) ? rawRes[0] : rawRes;
+      if (!res || typeof res !== 'object') {
+        throw new Error('Dữ liệu ngữ pháp AI trả về không đúng định dạng JSON.');
+      }
+      if (res.formula) $('grammarFormula').value = String(res.formula).trim();
+      if (res.explanation) $('grammarExplanation').value = String(res.explanation).trim();
+      const validEinheits = Array.from({ length: 16 }, (_, i) => `Einheit ${i + 1}`);
+      if (validEinheits.includes(String(res.einheit || '').trim())) {
+        $('grammarEinheit').value = String(res.einheit).trim();
+      }
+      if (Array.isArray(res.examples)) {
+        $('grammarExamples').value = res.examples.map((ex) => String(ex || '').trim()).filter(Boolean).join('\n');
+      }
+      const cleanSentences = Array.isArray(res.sentences)
+        ? res.sentences
+            .filter((s) => s && typeof s === 'object' && (s.vi || s.de))
+            .slice(0, 5)
+            .map((s) => ({ vi: String(s.vi || '').trim(), de: String(s.de || '').trim() }))
+        : [];
+      $('grammarForm').dataset.aiSentences = JSON.stringify(cleanSentences);
       App.toast('AI đã điền công thức, giải thích và ví dụ!', 'success');
     } catch (err) {
       App.toast(err.message, 'error');
@@ -210,10 +225,49 @@ Trả về JSON duy nhất:
     $('rgFormulaFeedback').classList.add('hidden');
 
     renderTranslationSentences(g);
+    App.renderAiErrorNotebook();
 
     if (autoTriggerAi) {
       aiGenerate5Sentences();
     }
+  };
+
+  App.renderAiErrorNotebook = () => {
+    const $ = App.$;
+    const listEl = $('aiErrorNotebookList');
+    const countBadge = $('aiErrorCountBadge');
+    const clearBtn = $('btnClearAllAiErrors');
+    if (!listEl) return;
+
+    const logs = Array.isArray(App.appData.aiErrorLogs) ? App.appData.aiErrorLogs : [];
+    if (countBadge) countBadge.textContent = logs.length;
+    if (clearBtn) clearBtn.classList.toggle('hidden', logs.length === 0);
+
+    if (!logs.length) {
+      listEl.innerHTML = `<div class="empty-state" style="padding: 18px;">Chưa có lỗi nào được ghi nhận. Khi bạn dùng <strong>AI chấm &amp; sửa lỗi</strong> hoặc <strong>AI Roleplay</strong>, các lỗi ngữ pháp hay gặp sẽ tự động được tổng hợp tại đây!</div>`;
+      return;
+    }
+
+    const sorted = [...logs].sort((a, b) => (b.count || 1) - (a.count || 1) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    listEl.innerHTML = sorted.map((item) => `
+      <div class="error-log-item" data-err-id="${App.escapeHtml(item.id)}">
+        <div class="error-log-top">
+          <div class="error-log-badges">
+            <span class="meta-tag tag-wrong">Mắc ${item.count} lần</span>
+            <span class="meta-tag tag-einheit">${App.escapeHtml(item.source || 'AI')}</span>
+            ${item.topic ? `<span class="meta-tag">${App.escapeHtml(item.topic)}</span>` : ''}
+          </div>
+          <button type="button" class="btn btn-ghost btn-xs" data-del-ai-err="${App.escapeHtml(item.id)}" title="Đánh dấu đã khắc phục và xóa">✓ Đã khắc phục</button>
+        </div>
+        <div class="error-log-text">${App.escapeHtml(item.errorText)}</div>
+        ${(item.wrongExample || item.correctExample) ? `
+          <div class="error-log-examples">
+            ${item.wrongExample ? `<div class="err-ex-wrong">❌ <strong>Sai:</strong> ${App.escapeHtml(item.wrongExample)}</div>` : ''}
+            ${item.correctExample ? `<div class="err-ex-correct">✅ <strong>Đúng:</strong> ${App.escapeHtml(item.correctExample)} <button type="button" class="btn-speak-inline" data-speak-err-correct="${App.escapeHtml(item.correctExample)}" title="Nghe câu đúng">🔊</button></div>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `).join('');
   };
 
   function buildChipStateForSentence(idx, germanSentence) {
@@ -349,9 +403,16 @@ Trả về JSON là mảng đúng 5 phần tử:
 [
   {"vi": "Câu tiếng Việt 1", "de": "Câu tiếng Đức chuẩn A1 1."}
 ]`;
-      const res = await App.callAI(prompt, true);
-      if (!Array.isArray(res) || !res.length) throw new Error('AI không trả về danh sách câu hợp lệ.');
-      g.sentences = res.slice(0, 5).map((s) => ({ vi: String(s.vi || ''), de: String(s.de || '') }));
+      const rawRes = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 700 });
+      const list = Array.isArray(rawRes)
+        ? rawRes
+        : (Array.isArray(rawRes?.sentences) ? rawRes.sentences : (Array.isArray(rawRes?.items) ? rawRes.items : null));
+      if (!Array.isArray(list) || !list.length) throw new Error('AI không trả về danh sách câu hợp lệ.');
+      g.sentences = list
+        .filter((s) => s && typeof s === 'object' && (s.vi || s.de))
+        .slice(0, 5)
+        .map((s) => ({ vi: String(s.vi || '').trim(), de: String(s.de || '').trim() }));
+      if (!g.sentences.length) throw new Error('AI không trả về câu luyện dịch hợp lệ.');
       App.saveData();
       renderTranslationSentences(g);
       App.toast('Đã tạo bộ 5 câu luyện dịch mới!', 'success');
@@ -395,15 +456,33 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
   "corrected": "Câu tiếng Đức đã sửa hoàn chỉnh tự nhiên nhất ở trình độ A1",
   "tip": "1 câu nhận xét/động viên ngắn gọn"
 }`;
-      const res = await App.callAI(prompt, true);
+      const rawRes = await App.callAI(prompt, true, { tier: 'accurate', maxOutputTokens: 700 });
+      const res = Array.isArray(rawRes) ? rawRes[0] : rawRes;
+      if (!res || typeof res !== 'object') {
+        throw new Error('Phản hồi chấm điểm từ AI không đúng định dạng JSON.');
+      }
       fbEl.classList.remove('hidden');
-      const errorsHtml = Array.isArray(res.errors) && res.errors.length
-        ? `<ul>${res.errors.map((e) => `<li>${App.escapeHtml(e)}</li>`).join('')}</ul>`
+      const errorsList = Array.isArray(res.errors)
+        ? res.errors.map((e) => String(e || '').trim()).filter(Boolean)
+        : [];
+      const errorsHtml = errorsList.length
+        ? `<ul>${errorsList.map((e) => `<li>${App.escapeHtml(e)}</li>`).join('')}</ul>`
         : `<p style="color: var(--success); margin: 4px 0;">Không có lỗi ngữ pháp! Rất xuất sắc.</p>`;
 
-      const correctedSentence = res.corrected || s.de;
+      const correctedSentence = String(res.corrected || s.de || '').trim();
+      const scoreVal = res.score !== undefined && res.score !== null && !Number.isNaN(Number(res.score))
+        ? Number(res.score)
+        : (res.isCorrect ? 10 : 0);
+      if (errorsList.length && typeof App.logAiErrors === 'function') {
+        App.logAiErrors(errorsList, {
+          wrongExample: userAns,
+          correctExample: correctedSentence,
+          source: 'Ôn Tập Ngữ Pháp',
+          topic: g.title
+        });
+      }
       fbEl.innerHTML = `
-        <h4>${res.isCorrect ? '✅' : '📝'} Điểm AI: ${App.escapeHtml(res.score)}/10</h4>
+        <h4>${res.isCorrect ? '✅' : '📝'} Điểm AI: ${App.escapeHtml(scoreVal)}/10</h4>
         ${errorsHtml}
         <p style="margin: 6px 0 4px;"><strong>Câu sửa chuẩn:</strong> <span style="color: var(--success); font-weight: 700;">${App.escapeHtml(correctedSentence)}</span><button type="button" class="btn-speak-inline" data-saction="speak-ai-corrected" data-sidx="${idx}" data-speak-text="${App.escapeHtml(correctedSentence)}" title="Nghe phát âm tiếng Đức">🔊</button></p>
         ${res.tip ? `<p class="muted small">💡 ${App.escapeHtml(res.tip)}</p>` : ''}
@@ -715,5 +794,37 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         aiGradeSentence(idx, btn);
       }
     });
+
+    // AI Error Notebook events
+    const errList = $('aiErrorNotebookList');
+    if (errList) {
+      errList.addEventListener('click', (e) => {
+        const speakBtn = e.target.closest('[data-speak-err-correct]');
+        if (speakBtn) {
+          App.speakGerman(speakBtn.dataset.speakErrCorrect);
+          return;
+        }
+        const delBtn = e.target.closest('[data-del-ai-err]');
+        if (!delBtn) return;
+        const id = delBtn.dataset.delAiErr;
+        App.appData.aiErrorLogs = (App.appData.aiErrorLogs || []).filter((x) => x.id !== id);
+        App.saveData();
+        App.renderAiErrorNotebook();
+        App.toast('Đã xóa lỗi khỏi Sổ tay!', 'success');
+      });
+    }
+
+    const btnClearAll = $('btnClearAllAiErrors');
+    if (btnClearAll) {
+      btnClearAll.addEventListener('click', () => {
+        if (!App.appData.aiErrorLogs?.length) return;
+        if (confirm('Xóa toàn bộ Sổ tay lỗi hay gặp?')) {
+          App.appData.aiErrorLogs = [];
+          App.saveData();
+          App.renderAiErrorNotebook();
+          App.toast('Đã làm sạch Sổ tay lỗi hay gặp.', 'info');
+        }
+      });
+    }
   };
 })();

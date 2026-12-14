@@ -3,7 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#2563eb" />
   <title>Deutsch Studio - Das Leben A1-A2</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -38,7 +42,9 @@
       </div>
 
       <div class="header-actions">
-        <button id="btnOpenApiModal" class="btn btn-ghost btn-sm" title="Cài đặt OpenRouter API Key">
+        <span class="streak-pill" id="headerStreakBadge" title="Chuỗi ngày học liên tiếp">🔥 0 ngày</span>
+
+        <button id="btnOpenApiModal" class="btn btn-ghost btn-sm" title="Cài đặt AI Provider & API Key">
           <span class="status-dot" id="apiStatusDot"></span>
           <span class="btn-label">API Key</span>
         </button>
@@ -94,6 +100,10 @@
         <button class="nav-tab" data-tab="review-grammar" role="tab" aria-selected="false">
           <span class="tab-icon">✍️</span>
           <span>Ôn Tập Ngữ Pháp</span>
+        </button>
+        <button class="nav-tab" data-tab="practice-ai" role="tab" aria-selected="false">
+          <span class="tab-icon">🤖</span>
+          <span>Luyện Phản Xạ AI</span>
         </button>
       </div>
     </nav>
@@ -310,6 +320,31 @@
 
     <!-- ==================== TAB 2: ÔN TẬP TỪ VỰNG ==================== -->
     <section id="tab-review-vocab" class="tab-panel">
+      <!-- Daily Streak & Goal Banner -->
+      <div class="card daily-streak-card">
+        <div class="daily-streak-row">
+          <div class="daily-streak-left">
+            <div class="streak-flame">🔥</div>
+            <div>
+              <div class="streak-main-line">
+                <span>Chuỗi học liên tiếp:</span>
+                <strong id="dailyStreakValue">0 ngày</strong>
+                <span class="muted small" id="dailyBestStreak">Kỷ lục: 0 ngày</span>
+              </div>
+              <div class="daily-goal-text" id="dailyGoalProgressText">Hôm nay: 0 / 20 từ (0%)</div>
+            </div>
+          </div>
+          <div class="daily-goal-editor">
+            <label for="inputDailyGoal" class="small muted">Mục tiêu/ngày:</label>
+            <input type="number" id="inputDailyGoal" min="1" max="500" value="20" class="daily-goal-input" aria-label="Mục tiêu số từ mỗi ngày" />
+            <button type="button" class="btn btn-secondary btn-xs" id="btnSaveDailyGoal">Lưu</button>
+          </div>
+        </div>
+        <div class="progress-track" style="margin-top: 10px;">
+          <div class="progress-fill" id="dailyGoalProgressFill" style="width: 0%"></div>
+        </div>
+      </div>
+
       <!-- SRS Overview Stats -->
       <div class="stats-row">
         <div class="stat-card">
@@ -321,7 +356,7 @@
           <div class="stat-value" id="statDue">0</div>
         </div>
         <div class="stat-card stat-info">
-          <div class="stat-label">Ôn sau 2 ngày</div>
+          <div class="stat-label">Đang giãn cách (SRS)</div>
           <div class="stat-value" id="statScheduled">0</div>
         </div>
         <div class="stat-card stat-success">
@@ -433,7 +468,7 @@
         <div class="card-header">
           <div>
             <h2>Luyện Điền Bảng (Excel-style Active Recall)</h2>
-            <p class="muted">Luyện phản xạ biến cách mạo từ và chia động từ chuẩn giáo trình Das Leben A1</p>
+            <p class="muted">Luyện phản xạ biến cách mạo từ (Possessiv/Negativartikel) và chia động từ Präsens, Perfekt, Präteritum chuẩn Das Leben A1-A2</p>
           </div>
           <div class="segmented" id="tableCategorySwitch">
             <button type="button" class="seg-btn active" data-cat="deklination">📐 Bảng Biến Cách (Deklination)</button>
@@ -443,6 +478,13 @@
 
         <!-- Sub-controls for Deklination -->
         <div id="deklinationControls" class="table-subcontrols">
+          <div class="control-group" style="margin-bottom: 10px;">
+            <label>Bộ bảng biến cách:</label>
+            <div class="pill-group" id="deklinationTypeBtns">
+              <button type="button" class="pill-btn active" data-dek-type="basic">Mạo từ cơ bản (der / ein / kein / mein)</button>
+              <button type="button" class="pill-btn" data-dek-type="possessiv">Possessivartikel (mein..euer) &amp; kein</button>
+            </div>
+          </div>
           <div class="control-group">
             <label>Chọn Cách (Kasus):</label>
             <div class="pill-group" id="deklinationCaseBtns">
@@ -456,6 +498,15 @@
 
         <!-- Sub-controls for Konjugation -->
         <div id="konjugationControls" class="table-subcontrols hidden">
+          <div class="control-group" style="margin-bottom: 10px;">
+            <label>Lọc theo Thì (Tempus):</label>
+            <div class="pill-group" id="konjugationTenseBtns">
+              <button type="button" class="pill-btn active" data-tense="all">Tất cả thì</button>
+              <button type="button" class="pill-btn" data-tense="praesens">Präsens (Hiện tại)</button>
+              <button type="button" class="pill-btn" data-tense="perfekt">Perfekt (haben/sein + PII)</button>
+              <button type="button" class="pill-btn" data-tense="praeteritum">Präteritum (sein, haben, Modal)</button>
+            </div>
+          </div>
           <div class="control-group">
             <label>Chọn bộ động từ:</label>
             <div class="verb-set-row">
@@ -722,30 +773,159 @@
           </div>
         </div>
       </div>
+
+      <!-- AI Error Notebook Card -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>📓 Sổ tay lỗi hay gặp (AI ghi nhận) <span class="badge badge-warn" id="aiErrorCountBadge">0</span></h2>
+            <p class="muted">Tự động tổng hợp lỗi ngữ pháp &amp; từ vựng từ bài dịch và AI Roleplay để bạn rà soát và khắc phục triệt để</p>
+          </div>
+          <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btnClearAllAiErrors">🗑️ Xóa tất cả</button>
+        </div>
+        <div id="aiErrorNotebookList" class="error-notebook-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: LUYỆN PHẢN XẠ AI ==================== -->
+    <section id="tab-practice-ai" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>🤖 Phòng Luyện Phản Xạ AI (Das Leben A1-A2)</h2>
+            <p class="muted">Thực hành hội thoại nhập vai với người bản xứ và luyện Nghe - Đọc hiểu ngắn từ chính kho từ vựng của bạn</p>
+          </div>
+          <div class="segmented" id="practiceAiModeTabs">
+            <button type="button" class="seg-btn active" data-aimode="roleplay">💬 AI Roleplay theo Einheit</button>
+            <button type="button" class="seg-btn" data-aimode="listening">🎧 Luyện Nghe - Đọc hiểu ngắn</button>
+          </div>
+        </div>
+
+        <!-- MODE 1: AI ROLEPLAY -->
+        <div id="ai-mode-roleplay">
+          <div class="roleplay-setup-bar">
+            <div class="form-group">
+              <label for="roleplayEinheit">Chọn Einheit (Das Leben A1-A2)</label>
+              <select id="roleplayEinheit">
+                <option value="Einheit 1">Einheit 1 — Làm quen &amp; chào hỏi</option>
+                <option value="Einheit 2">Einheit 2 — Nghề nghiệp &amp; sở thích</option>
+                <option value="Einheit 3">Einheit 3 — Lịch hẹn &amp; giờ giấc</option>
+                <option value="Einheit 4" selected>Einheit 4 — Đi siêu thị &amp; ăn uống</option>
+                <option value="Einheit 5">Einheit 5 — Hỏi đường &amp; di chuyển</option>
+                <option value="Einheit 6">Einheit 6 — Nhà ở &amp; nội thất</option>
+                <option value="Einheit 7">Einheit 7 — Cuối tuần (Perfekt)</option>
+                <option value="Einheit 8">Einheit 8 — Khám bệnh tại bác sĩ</option>
+                <option value="Einheit 9">Einheit 9 — Mua sắm quần áo</option>
+                <option value="Einheit 10">Einheit 10 — Du lịch &amp; khách sạn</option>
+                <option value="Einheit 11">Einheit 11 — Tiệc &amp; lời mời</option>
+                <option value="Einheit 12">Einheit 12 — Thời tiết &amp; thiên nhiên</option>
+                <option value="Einheit 13">Einheit 13 — Công việc &amp; phỏng vấn</option>
+                <option value="Einheit 14">Einheit 14 — Thuê nhà A2</option>
+                <option value="Einheit 15">Einheit 15 — Học tập &amp; khóa học</option>
+                <option value="Einheit 16">Einheit 16 — Ngân hàng &amp; bưu điện</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="roleplayCustomContext">Hoặc nhập bối cảnh tự do (ưu tiên nếu nhập)</label>
+              <input type="text" id="roleplayCustomContext" placeholder="VD: Đi siêu thị mua táo, hỏi đường ra ga tàu, khám bệnh đau đầu, thuê nhà..." />
+            </div>
+            <div class="roleplay-setup-actions">
+              <span class="score-pill" id="roleplayTurnBadge">Lượt: 0 / 6</span>
+              <button type="button" class="btn btn-ai btn-sm" id="btnStartRoleplay">🚀 Bắt đầu hội thoại</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnResetRoleplay">🔄 Làm mới</button>
+            </div>
+          </div>
+          <p class="muted small" id="roleplayScenarioHint" style="margin-bottom: 12px;">Gợi ý: Đi siêu thị / quán ăn gọi món (Essen, Trinken &amp; Einkaufen)</p>
+
+          <div id="roleplayChatBox" class="roleplay-chat-box"></div>
+
+          <div id="roleplayInputArea" class="roleplay-input-area hidden">
+            <div class="roleplay-input-row">
+              <input type="text" id="roleplayUserInput" placeholder="Nhập câu trả lời tiếng Đức của bạn (Enter để gửi)..." autocomplete="off" />
+              <button type="button" class="btn btn-primary" id="btnRoleplaySend">Gửi ➤</button>
+            </div>
+            <div class="written-tools-row">
+              <label class="switch-label">
+                <input type="checkbox" id="toggleRoleplayAutoUmlaut" checked />
+                <span>Tự chuyển ae/oe/ue/ss</span>
+              </label>
+              <div class="umlaut-bar" id="roleplayUmlautBar">
+                <button type="button" data-char="ä">ä</button>
+                <button type="button" data-char="ö">ö</button>
+                <button type="button" data-char="ü">ü</button>
+                <button type="button" data-char="ß">ß</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODE 2: LISTENING & READING -->
+        <div id="ai-mode-listening" class="hidden">
+          <div class="listening-toolbar">
+            <select id="listeningEinheitFilter" title="Ưu tiên từ vựng theo Einheit">
+              <option value="">Tất cả kho từ vựng</option>
+              <option value="Einheit 1">Einheit 1</option>
+              <option value="Einheit 2">Einheit 2</option>
+              <option value="Einheit 3">Einheit 3</option>
+              <option value="Einheit 4">Einheit 4</option>
+              <option value="Einheit 5">Einheit 5</option>
+              <option value="Einheit 6">Einheit 6</option>
+              <option value="Einheit 7">Einheit 7</option>
+              <option value="Einheit 8">Einheit 8</option>
+              <option value="Einheit 9">Einheit 9</option>
+              <option value="Einheit 10">Einheit 10</option>
+              <option value="Einheit 11">Einheit 11</option>
+              <option value="Einheit 12">Einheit 12</option>
+              <option value="Einheit 13">Einheit 13</option>
+              <option value="Einheit 14">Einheit 14</option>
+              <option value="Einheit 15">Einheit 15</option>
+              <option value="Einheit 16">Einheit 16</option>
+            </select>
+            <select id="listeningGenreSelect" title="Thể loại bài nghe - đọc">
+              <option value="Hội thoại ngắn">💬 Hội thoại ngắn (5–7 câu)</option>
+              <option value="Email ngắn">✉️ Email / Tin nhắn ngắn (5–7 câu)</option>
+            </select>
+            <button type="button" class="btn btn-ai btn-sm" id="btnGenerateListening">✨ AI tạo bài Nghe - Đọc mới</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnLoadSampleListening">🇩🇪 Bài mẫu</button>
+          </div>
+          <div id="listeningExerciseArea"></div>
+        </div>
+      </div>
     </section>
   </main>
 
   <!-- ==================== MODALS ==================== -->
 
-  <!-- 1. API KEY MODAL (OPENROUTER ONLY) -->
+  <!-- 1. API KEY MODAL (GOOGLE AI STUDIO + OPENROUTER FALLBACK) -->
   <div class="modal-backdrop hidden" id="modalApi">
     <div class="modal">
       <div class="modal-header">
-        <h3>🔑 Cài đặt OpenRouter API Key</h3>
+        <h3>🔑 Cài đặt AI Provider &amp; API Key</h3>
         <button type="button" class="modal-close" data-close-modal="modalApi">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="muted">Ứng dụng sử dụng duy nhất <strong>OpenRouter</strong> (<code>openrouter.ai</code>). Key được lưu trong <code>localStorage</code> trên trình duyệt của bạn.</p>
+        <p class="muted">Hỗ trợ <strong>Google AI Studio (Gemini)</strong> làm nguồn chính và tự động dự phòng (fallback) 2 chiều với <strong>OpenRouter</strong>. Toàn bộ Key được lưu cục bộ trong <code>localStorage</code>.</p>
         <div class="form-group">
-          <label for="inputOpenRouterKey">OpenRouter API Key</label>
+          <label for="selectAiProvider">Nguồn AI ưu tiên (Primary Provider)</label>
+          <select id="selectAiProvider">
+            <option value="gemini">Google AI Studio (Gemini 2.5 — Nhanh &amp; Chuẩn xác)</option>
+            <option value="openrouter">OpenRouter (Chuỗi model miễn phí)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="inputGeminiKey">Google AI Studio (Gemini) API Key</label>
+          <input type="password" id="inputGeminiKey" placeholder="AIzaSy..." autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="inputOpenRouterKey">OpenRouter API Key (Dự phòng / Tùy chọn)</label>
           <input type="password" id="inputOpenRouterKey" placeholder="sk-or-v1-..." autocomplete="off" />
         </div>
         <div class="model-chain-box">
-          <div class="model-chain-title">⚡ Cơ chế tự động dự phòng (Fallback) khi lỗi 429 / quá tải:</div>
+          <div class="model-chain-title">⚡ Phân luồng Model &amp; Tự động dự phòng (Fallback 2 chiều):</div>
           <ol class="model-chain-list">
-            <li><code>openrouter/free</code></li>
-            <li><code>mistralai/mistral-small-3.1-24b-instruct:free</code></li>
-            <li><code>meta-llama/llama-3.3-70b-instruct:free</code></li>
+            <li><strong>Tốc độ nhanh:</strong> <code>gemini-2.5-flash-lite</code> (điền nhanh, trích xuất đoạn văn, tạo 5 câu mới)</li>
+            <li><strong>Chấm lỗi chuẩn xác:</strong> <code>gemini-2.5-flash</code> (AI chấm &amp; sửa lỗi câu dịch, phân tích Roleplay)</li>
+            <li><strong>Fallback OpenRouter:</strong> <code>openrouter/free</code> → <code>mistral-small-3.1-24b:free</code> → <code>llama-3.3-70b:free</code> (nếu ưu tiên OpenRouter mà lỗi 429 hoặc quá 6s sẽ tự chuyển sang Gemini)</li>
           </ol>
         </div>
         <div id="apiTestStatus" class="status-msg hidden"></div>
@@ -946,6 +1126,7 @@
   <script src="js/review.js"></script>
   <script src="js/tables.js"></script>
   <script src="js/grammar.js"></script>
+  <script src="js/practice_ai.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
