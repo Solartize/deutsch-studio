@@ -244,7 +244,7 @@ Trả về JSON duy nhất:
   "aiMessage": "Câu mở đầu tiếng Đức A1-A2",
   "viHint": "Bản dịch tiếng Việt ngắn gọn của câu mở đầu"
 }`;
-      const res = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 600 });
+      const res = await App.callAI(prompt, true, { tier: 'accurate', maxOutputTokens: 600 });
       roleplayState.partnerRole = res.partnerRole || 'Người bản xứ (AI)';
       roleplayState.messages.push({
         role: 'ai',

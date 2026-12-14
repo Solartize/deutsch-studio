@@ -1,7 +1,7 @@
 /**
  * Deutsch Studio - Das Leben A1-A2
  * Module: ai.js
- * Hỗ trợ Google AI Studio (Gemini 2.5 Flash-Lite / Flash) và OpenRouter
+ * Hỗ trợ Google AI Studio (Gemini 3.5 Flash-Lite / Gemini 3.8 Flash) và OpenRouter
  * với cơ chế tự động dự phòng (fallback) 2 chiều & xử lý JSON an toàn.
  */
 
@@ -12,8 +12,8 @@
 
   const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
   const GEMINI_MODELS = {
-    fast: 'gemini-2.5-flash-lite',
-    accurate: 'gemini-2.5-flash'
+    fast: 'gemini-3.5-flash-lite',
+    accurate: 'gemini-3.8-flash'
   };
 
   const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
@@ -106,7 +106,7 @@
       generationConfig.responseMimeType = 'application/json';
     }
     if (!isAccurate) {
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
     }
 
     const res = await fetchWithTimeout(

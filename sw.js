@@ -5,7 +5,7 @@
  * - OpenRouter API & GitHub Gist API: Network-First
  */
 
-const CACHE_NAME = 'deutsch-studio-static-v2';
+const CACHE_NAME = 'deutsch-studio-static-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -56,6 +56,22 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET' || isApiHost) {
     event.respondWith(
       fetch(req).catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Same-origin HTML navigations: Network-First with cache fallback so updates appear immediately
+  if (url.origin === self.location.origin && (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html'))) {
+    event.respondWith(
+      fetch(req)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(req))
     );
     return;
   }

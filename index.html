@@ -908,7 +908,7 @@
         <div class="form-group">
           <label for="selectAiProvider">Nguồn AI ưu tiên (Primary Provider)</label>
           <select id="selectAiProvider">
-            <option value="gemini">Google AI Studio (Gemini 2.5 — Nhanh &amp; Chuẩn xác)</option>
+            <option value="gemini">Google AI Studio (Gemini 3.5 / 3.8 — Nhanh &amp; Chuẩn xác)</option>
             <option value="openrouter">OpenRouter (Chuỗi model miễn phí)</option>
           </select>
         </div>
@@ -923,8 +923,8 @@
         <div class="model-chain-box">
           <div class="model-chain-title">⚡ Phân luồng Model &amp; Tự động dự phòng (Fallback 2 chiều):</div>
           <ol class="model-chain-list">
-            <li><strong>Tốc độ nhanh:</strong> <code>gemini-2.5-flash-lite</code> (điền nhanh, trích xuất đoạn văn, tạo 5 câu mới)</li>
-            <li><strong>Chấm lỗi chuẩn xác:</strong> <code>gemini-2.5-flash</code> (AI chấm &amp; sửa lỗi câu dịch, phân tích Roleplay)</li>
+            <li><strong>Tốc độ nhanh:</strong> <code>gemini-3.5-flash-lite</code> (điền nhanh, trích xuất đoạn văn, tạo câu hỏi)</li>
+            <li><strong>Chấm lỗi &amp; hội thoại:</strong> <code>gemini-3.8-flash</code> (AI chấm &amp; sửa lỗi câu dịch, tạo &amp; phân tích hội thoại Roleplay)</li>
             <li><strong>Fallback OpenRouter:</strong> <code>openrouter/free</code> → <code>mistral-small-3.1-24b:free</code> → <code>llama-3.3-70b:free</code> (nếu ưu tiên OpenRouter mà lỗi 429 hoặc quá 6s sẽ tự chuyển sang Gemini)</li>
           </ol>
         </div>
