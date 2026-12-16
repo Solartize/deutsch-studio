@@ -117,17 +117,17 @@
   };
 
   App.evaluateGermanPronunciation = async (audioBlob, targetText, contextType = 'word') => {
+    const hasBackend = Boolean(App.hasBackendConfig && App.hasBackendConfig());
     const apiKey = (App.settings.geminiApiKey || '').trim();
-    if (!apiKey) {
+    if (!hasBackend && !apiKey) {
       App.openModal('modalApi');
-      throw new Error('Vui lòng nhập Google AI Studio (Gemini) API Key trong mục Cài đặt API Key để chấm phát âm.');
+      throw new Error('Vui lòng cấu hình Backend (Cloud Run) trong mục Đồng bộ hoặc nhập Google AI Studio (Gemini) API Key để chấm phát âm.');
     }
 
     const base64Audio = await blobToBase64(audioBlob);
     const rawMime = (audioBlob && audioBlob.type) ? audioBlob.type : 'audio/webm';
     const cleanMimeType = rawMime.split(';')[0].trim() || 'audio/webm';
     const model = GEMINI_MODELS.fast; // gemini-3.5-flash-lite
-    const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const targetLabel = contextType === 'sentence' ? 'Câu tiếng Đức mẫu' : 'Từ/cụm từ tiếng Đức mẫu';
     const systemContent = 'Bạn là giáo viên luyện phát âm tiếng Đức chuẩn (Hochdeutsch, giáo trình Das Leben A1-A2) dạy cho học viên Việt Nam. Hãy nghe trực tiếp file âm thanh người dùng đọc, đánh giá trung thực, chính xác và chỉ trả về đúng JSON hợp lệ, không thêm chữ ngoài JSON.';
@@ -155,62 +155,89 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
   ]
 }`;
 
-    const res = await fetchWithTimeout(
-      url,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemContent }]
-          },
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: prompt },
-                {
-                  inlineData: {
-                    mimeType: cleanMimeType,
-                    data: base64Audio
-                  }
-                }
-              ]
-            }
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 900,
-            responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: 'minimal' }
-          }
-        })
+    const requestBody = {
+      systemInstruction: {
+        parts: [{ text: systemContent }]
       },
-      GEMINI_TIMEOUT_MS
-    );
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: prompt },
+            {
+              inlineData: {
+                mimeType: cleanMimeType,
+                data: base64Audio
+              }
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 900,
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: 'minimal' }
+      }
+    };
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      const msg = errData?.error?.message || `HTTP ${res.status}`;
-      const err = new Error(`[Gemini/${model}] ${msg}`);
-      err.status = res.status;
-      throw err;
+    let text = '';
+    let backendErr = null;
+    if (hasBackend) {
+      try {
+        text = await callBackendGeminiProxy({ model, ...requestBody });
+      } catch (err) {
+        backendErr = err;
+        if (err.isAuthError) {
+          App.toast(
+            apiKey
+              ? 'Sai mã PIN Backend! Đang chuyển sang Gemini API Key dự phòng.'
+              : 'Sai mã PIN cá nhân! Vui lòng kiểm tra lại trong mục Đồng bộ.',
+            apiKey ? 'warn' : 'error'
+          );
+        }
+        if (!apiKey) {
+          throw err;
+        }
+        console.warn('Cloud Run Proxy chấm phát âm lỗi, chuyển sang Gemini trực tiếp:', err.message);
+      }
     }
-
-    const data = await res.json();
-    const parts = data?.candidates?.[0]?.content?.parts || [];
-    const text = parts
-      .filter((p) => !p.thought && typeof p.text === 'string')
-      .map((p) => p.text)
-      .join('')
-      .trim();
 
     if (!text) {
-      const reason = data?.candidates?.[0]?.finishReason || 'Không có nội dung';
-      throw new Error(`[Gemini/${model}] Không trả về kết quả chấm phát âm (${reason}).`);
-    }
+      try {
+        const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await App.fetchWithTimeout(
+          url,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody)
+          },
+          GEMINI_TIMEOUT_MS
+        );
 
-    App.lastAiUsed = { provider: 'Google AI Studio', model };
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          const msg = errData?.error?.message || `HTTP ${res.status}`;
+          const err = new Error(`[Gemini/${model}] ${msg}`);
+          err.status = res.status;
+          throw err;
+        }
+
+        const data = await res.json();
+        text = extractGeminiResponseText(data);
+        if (!text) {
+          const reason = data?.candidates?.[0]?.finishReason || 'Không có nội dung';
+          throw new Error(`[Gemini/${model}] Không trả về kết quả chấm phát âm (${reason}).`);
+        }
+        App.lastAiUsed = { provider: 'Google AI Studio', model };
+      } catch (directErr) {
+        if (backendErr) {
+          throw new Error(`Cloud Run Proxy lỗi (${backendErr.message}) và Gemini trực tiếp cũng lỗi (${directErr.message}).`);
+        }
+        throw directErr;
+      }
+    }
     const parsed = App.extractJsonFromText(text);
     const obj = Array.isArray(parsed) ? parsed[0] : parsed;
     if (!obj || typeof obj !== 'object') {
@@ -357,10 +384,11 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
       App.stopPronunciationRecording();
     }
 
-    // Kiểm tra Gemini API Key trước khi xin quyền micro
+    // Kiểm tra Backend Cloud Run hoặc Gemini API Key trước khi xin quyền micro
+    const hasBackend = Boolean(App.hasBackendConfig && App.hasBackendConfig());
     const apiKey = (App.settings.geminiApiKey || '').trim();
-    if (!apiKey) {
-      App.toast('Vui lòng nhập Google AI Studio (Gemini) API Key trong mục Cài đặt API Key để chấm phát âm!', 'warn');
+    if (!hasBackend && !apiKey) {
+      App.toast('Vui lòng cấu hình Backend (Cloud Run) trong mục Đồng bộ hoặc nhập Gemini API Key để chấm phát âm!', 'warn');
       App.openModal('modalApi');
       const keyInput = App.$('inputGeminiKey');
       if (keyInput) setTimeout(() => keyInput.focus(), 100);
@@ -432,8 +460,11 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
           btn.innerHTML = '⏳ AI đang chấm...';
         }
         if (resEl) {
+          const viaLabel = (App.hasBackendConfig && App.hasBackendConfig())
+            ? 'Cloud Run Proxy (Gemini)'
+            : 'Gemini (gemini-3.5-flash-lite)';
           resEl.classList.remove('hidden');
-          resEl.innerHTML = `<div class="pronounce-loading">🎙️ Đang gửi giọng đọc tới Gemini (gemini-3.5-flash-lite) để phân tích khẩu hình &amp; trọng âm...</div>`;
+          resEl.innerHTML = `<div class="pronounce-loading">🎙️ Đang gửi giọng đọc tới ${viaLabel} để phân tích khẩu hình &amp; trọng âm...</div>`;
         }
 
         const audioUrl = URL.createObjectURL(audioBlob);
@@ -518,21 +549,106 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
     }
   };
 
-  async function fetchWithTimeout(url, fetchOptions, timeoutMs) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+  function extractGeminiResponseText(data) {
+    if (!data) return '';
+    if (typeof data === 'string') return data.trim();
+    if (typeof data.text === 'string') return data.text.trim();
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const joined = parts
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('')
+      .trim();
+    if (joined) return joined;
+    if (data.data && typeof data.data === 'object') {
+      return extractGeminiResponseText(data.data);
+    }
+    return '';
+  }
+
+  function buildGeminiRequest({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature }) {
+    const isAccurate = tier === 'accurate';
+    const model = isAccurate ? GEMINI_MODELS.accurate : GEMINI_MODELS.fast;
+    const generationConfig = {
+      temperature: typeof temperature === 'number' ? temperature : 0.3,
+      maxOutputTokens: Number(maxOutputTokens) || 700
+    };
+    if (expectJson) {
+      generationConfig.responseMimeType = 'application/json';
+    }
+    if (!isAccurate) {
+      generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
+    }
+    return {
+      model,
+      body: {
+        systemInstruction: {
+          parts: [{ text: systemContent }]
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: prompt }]
+          }
+        ],
+        generationConfig
+      }
+    };
+  }
+
+  async function callBackendGeminiProxy({ model, contents, systemInstruction, generationConfig }) {
+    const cfg = App.getBackendConfig ? App.getBackendConfig() : { url: '', pin: '' };
+    if (!cfg.url || !cfg.pin) {
+      throw new Error('Chưa cấu hình URL Backend hoặc Mã PIN cá nhân.');
+    }
+
+    let res;
     try {
-      return await fetch(url, { ...fetchOptions, signal: controller.signal });
+      res = await App.fetchWithTimeout(
+        `${cfg.url}/api/gemini`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-app-pin': cfg.pin
+          },
+          body: JSON.stringify({
+            model,
+            contents,
+            systemInstruction,
+            generationConfig
+          })
+        },
+        GEMINI_TIMEOUT_MS
+      );
     } catch (err) {
-      if (err && err.name === 'AbortError') {
-        const timeoutErr = new Error(`Quá thời gian chờ (${Math.round(timeoutMs / 1000)}s).`);
-        timeoutErr.isTimeout = true;
-        throw timeoutErr;
+      if (err && err.name === 'TypeError') {
+        throw new Error(`[Cloud Run/${model}] Không kết nối được tới Backend.`);
       }
       throw err;
-    } finally {
-      clearTimeout(timer);
     }
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const rawMsg = typeof errData?.error === 'string'
+        ? errData.error
+        : (errData?.error?.message || errData?.message || `HTTP ${res.status}`);
+      const isAuth = res.status === 401 || res.status === 403;
+      const err = new Error(`[Cloud Run/${model}] ${isAuth ? 'Sai mã PIN cá nhân' : rawMsg}`);
+      err.status = res.status;
+      err.isAuthError = isAuth;
+      throw err;
+    }
+
+    const data = await res.json();
+    const text = extractGeminiResponseText(data);
+    if (!text) {
+      const reason = data?.candidates?.[0]?.finishReason || 'Không có nội dung';
+      throw new Error(`[Cloud Run/${model}] Không trả về nội dung (${reason}).`);
+    }
+
+    App.lastAiUsed = { provider: 'Cloud Run Proxy', model: (data && data.model) || model };
+    return text;
   }
 
   async function callGeminiAPI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature }) {
@@ -541,38 +657,15 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
       throw new Error('Chưa nhập Gemini API Key.');
     }
 
-    const isAccurate = tier === 'accurate';
-    const model = isAccurate ? GEMINI_MODELS.accurate : GEMINI_MODELS.fast;
+    const { model, body } = buildGeminiRequest({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature });
     const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const generationConfig = {
-      temperature: typeof temperature === 'number' ? temperature : 0.3,
-      maxOutputTokens: Number(maxOutputTokens) || (isAccurate ? 700 : 700)
-    };
-    if (expectJson) {
-      generationConfig.responseMimeType = 'application/json';
-    }
-    if (!isAccurate) {
-      generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
-    }
-
-    const res = await fetchWithTimeout(
+    const res = await App.fetchWithTimeout(
       url,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemContent }]
-          },
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: prompt }]
-            }
-          ],
-          generationConfig
-        })
+        body: JSON.stringify(body)
       },
       GEMINI_TIMEOUT_MS
     );
@@ -586,12 +679,7 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
     }
 
     const data = await res.json();
-    const parts = data?.candidates?.[0]?.content?.parts || [];
-    const text = parts
-      .filter((p) => !p.thought && typeof p.text === 'string')
-      .map((p) => p.text)
-      .join('')
-      .trim();
+    const text = extractGeminiResponseText(data);
 
     if (!text) {
       const reason = data?.candidates?.[0]?.finishReason || 'Không có nội dung';
@@ -614,7 +702,7 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
     for (let i = 0; i < OPENROUTER_MODELS.length; i++) {
       const model = OPENROUTER_MODELS[i];
       try {
-        const res = await fetchWithTimeout(
+        const res = await App.fetchWithTimeout(
           OPENROUTER_ENDPOINT,
           {
             method: 'POST',
@@ -686,33 +774,7 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
     throw new Error(`Tất cả các model miễn phí trên OpenRouter đang bận hoặc gặp lỗi. Chi tiết: ${lastError?.message || 'Không rõ'}`);
   }
 
-  /**
-   * Gọi AI thống nhất (hỗ trợ Google AI Studio & OpenRouter + fallback 2 chiều).
-   * @param {string} prompt
-   * @param {boolean} expectJson
-   * @param {string|object} optionsOrSystemPrompt - Có thể truyền string (systemPrompt) hoặc object { tier: 'fast'|'accurate', maxOutputTokens, temperature, systemPrompt }
-   */
-  App.callAI = async (prompt, expectJson = false, optionsOrSystemPrompt = {}) => {
-    const hasGemini = Boolean((App.settings.geminiApiKey || '').trim());
-    const hasOpenRouter = Boolean((App.settings.openrouterApiKey || '').trim());
-
-    if (!hasGemini && !hasOpenRouter) {
-      App.openModal('modalApi');
-      throw new Error('Vui lòng nhập Gemini API Key hoặc OpenRouter API Key trước khi dùng tính năng AI.');
-    }
-
-    const opts = typeof optionsOrSystemPrompt === 'string'
-      ? { systemPrompt: optionsOrSystemPrompt }
-      : (optionsOrSystemPrompt && typeof optionsOrSystemPrompt === 'object' ? optionsOrSystemPrompt : {});
-
-    const tier = opts.tier === 'accurate' ? 'accurate' : 'fast';
-    const maxOutputTokens = opts.maxOutputTokens || (tier === 'accurate' ? 700 : 700);
-    const temperature = typeof opts.temperature === 'number' ? opts.temperature : 0.3;
-
-    const systemContent = opts.systemPrompt || (expectJson
-      ? 'Bạn là trợ lý học tiếng Đức chuẩn giáo trình Das Leben A1-A2 (Cornelsen). Chỉ trả về đúng JSON hợp lệ, không thêm lời giải thích ngoài JSON.'
-      : 'Bạn là trợ lý học tiếng Đức chuẩn giáo trình Das Leben A1-A2 (Cornelsen). Trả lời ngắn gọn, chính xác bằng tiếng Việt/Đức.');
-
+  async function callLegacyAI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature, hasGemini, hasOpenRouter }) {
     const preferred = App.settings.aiProvider === 'openrouter' ? 'openrouter' : 'gemini';
 
     if (preferred === 'gemini') {
@@ -731,32 +793,120 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
           throw geminiErr;
         }
       }
-      // Chưa nhập Gemini key -> tự động dùng OpenRouter
       return await callOpenRouterAPI({ prompt, expectJson, systemContent, temperature, hasGeminiFallback: false });
-    } else {
-      // Ưu tiên OpenRouter -> nếu lỗi 429, timeout > 6s hoặc lỗi khác -> fallback sang Google AI Studio
-      if (hasOpenRouter) {
-        try {
-          return await callOpenRouterAPI({ prompt, expectJson, systemContent, temperature, hasGeminiFallback: hasGemini });
-        } catch (orErr) {
-          if (hasGemini) {
-            console.warn('OpenRouter lỗi/quá 6s, tự động chuyển sang Google AI Studio:', orErr.message);
-            try {
-              return await callGeminiAPI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature });
-            } catch (geminiErr) {
-              throw new Error(`OpenRouter lỗi (${orErr.message}) và Google AI Studio dự phòng cũng lỗi (${geminiErr.message}).`);
-            }
+    }
+
+    if (hasOpenRouter) {
+      try {
+        return await callOpenRouterAPI({ prompt, expectJson, systemContent, temperature, hasGeminiFallback: hasGemini });
+      } catch (orErr) {
+        if (hasGemini) {
+          console.warn('OpenRouter lỗi/quá 6s, tự động chuyển sang Google AI Studio:', orErr.message);
+          try {
+            return await callGeminiAPI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature });
+          } catch (geminiErr) {
+            throw new Error(`OpenRouter lỗi (${orErr.message}) và Google AI Studio dự phòng cũng lỗi (${geminiErr.message}).`);
           }
-          throw orErr;
         }
+        throw orErr;
       }
-      // Chưa nhập OpenRouter key -> tự động dùng Google AI Studio
-      return await callGeminiAPI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature });
+    }
+    return await callGeminiAPI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature });
+  }
+
+  /**
+   * Gọi AI thống nhất (ưu tiên Cloud Run Backend Proxy nếu đã cấu hình,
+   * tự động fallback về Google AI Studio & OpenRouter 2 chiều).
+   * @param {string} prompt
+   * @param {boolean} expectJson
+   * @param {string|object} optionsOrSystemPrompt - Có thể truyền string (systemPrompt) hoặc object { tier: 'fast'|'accurate', maxOutputTokens, temperature, systemPrompt }
+   */
+  App.callAI = async (prompt, expectJson = false, optionsOrSystemPrompt = {}) => {
+    const hasBackend = Boolean(App.hasBackendConfig && App.hasBackendConfig());
+    const hasGemini = Boolean((App.settings.geminiApiKey || '').trim());
+    const hasOpenRouter = Boolean((App.settings.openrouterApiKey || '').trim());
+
+    if (!hasBackend && !hasGemini && !hasOpenRouter) {
+      App.openModal('modalApi');
+      throw new Error('Vui lòng cấu hình Backend (Cloud Run) trong mục Đồng bộ hoặc nhập Gemini / OpenRouter API Key trước khi dùng tính năng AI.');
+    }
+
+    const opts = typeof optionsOrSystemPrompt === 'string'
+      ? { systemPrompt: optionsOrSystemPrompt }
+      : (optionsOrSystemPrompt && typeof optionsOrSystemPrompt === 'object' ? optionsOrSystemPrompt : {});
+
+    const tier = opts.tier === 'accurate' ? 'accurate' : 'fast';
+    const maxOutputTokens = opts.maxOutputTokens || 700;
+    const temperature = typeof opts.temperature === 'number' ? opts.temperature : 0.3;
+
+    const systemContent = opts.systemPrompt || (expectJson
+      ? 'Bạn là trợ lý học tiếng Đức chuẩn giáo trình Das Leben A1-A2 (Cornelsen). Chỉ trả về đúng JSON hợp lệ, không thêm lời giải thích ngoài JSON.'
+      : 'Bạn là trợ lý học tiếng Đức chuẩn giáo trình Das Leben A1-A2 (Cornelsen). Trả lời ngắn gọn, chính xác bằng tiếng Việt/Đức.');
+
+    if (hasBackend) {
+      const { model, body } = buildGeminiRequest({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature });
+      try {
+        const text = await callBackendGeminiProxy({ model, ...body });
+        return expectJson ? App.extractJsonFromText(text) : text;
+      } catch (backendErr) {
+        const hasFallback = hasGemini || hasOpenRouter;
+        if (backendErr.isAuthError) {
+          App.toast(
+            hasFallback
+              ? 'Sai mã PIN Backend! Đang chuyển sang API Key dự phòng.'
+              : 'Sai mã PIN cá nhân! Vui lòng kiểm tra lại trong mục Đồng bộ.',
+            hasFallback ? 'warn' : 'error'
+          );
+        }
+        if (hasFallback) {
+          console.warn('Cloud Run Proxy lỗi, tự động fallback về cách gọi cũ:', backendErr.message);
+          try {
+            return await callLegacyAI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature, hasGemini, hasOpenRouter });
+          } catch (fallbackErr) {
+            throw new Error(`Cloud Run Proxy lỗi (${backendErr.message}) và fallback cũ cũng lỗi (${fallbackErr.message}).`);
+          }
+        }
+        throw backendErr;
+      }
+    }
+
+    return await callLegacyAI({ prompt, expectJson, systemContent, tier, maxOutputTokens, temperature, hasGemini, hasOpenRouter });
+  };
+
+  App.updateBackendProxyBanner = () => {
+    const $ = App.$;
+    const banner = $('backendProxyBanner');
+    const textEl = $('backendProxyBannerText');
+    const btnEl = $('btnGoToBackendSync');
+    if (!banner || !textEl) return;
+
+    const hasBackend = Boolean(App.hasBackendConfig && App.hasBackendConfig());
+    banner.classList.toggle('is-active', hasBackend);
+    if (hasBackend) {
+      const { url } = App.getBackendConfig();
+      textEl.textContent = `Đang ưu tiên gọi Gemini qua Cloud Run Proxy (${url}). API Key bên dưới chỉ dùng làm dự phòng khi Backend lỗi.`;
+      if (btnEl) btnEl.textContent = 'Đổi cài đặt';
+    } else {
+      textEl.textContent = 'Mẹo: Nhập URL Backend (Cloud Run) và Mã PIN cá nhân trong mục Đồng bộ để gọi Gemini qua proxy mà không cần lưu API Key trên trình duyệt.';
+      if (btnEl) btnEl.textContent = 'Cấu hình Backend';
     }
   };
 
   App.bindAiEvents = () => {
     const $ = App.$;
+
+    App.updateBackendProxyBanner();
+
+    if ($('btnGoToBackendSync')) {
+      $('btnGoToBackendSync').addEventListener('click', () => {
+        App.closeModal('modalApi');
+        if (typeof App.openSyncModal === 'function') {
+          App.openSyncModal();
+          const urlInput = $('inputBackendUrl');
+          if (urlInput) setTimeout(() => urlInput.focus(), 80);
+        }
+      });
+    }
 
     $('btnOpenApiModal').addEventListener('click', () => {
       if ($('selectAiProvider')) {
@@ -767,6 +917,7 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
       }
       $('inputOpenRouterKey').value = App.settings.openrouterApiKey || '';
       $('apiTestStatus').classList.add('hidden');
+      App.updateBackendProxyBanner();
       App.openModal('modalApi');
     });
 
@@ -801,7 +952,10 @@ Trả về duy nhất 1 object JSON theo cấu trúc:
       }
       App.settings.openrouterApiKey = $('inputOpenRouterKey').value.trim();
       App.saveSettings();
-      const targetName = App.settings.aiProvider === 'openrouter' ? 'OpenRouter' : 'Google AI Studio (Gemini)';
+      const hasBackend = Boolean(App.hasBackendConfig && App.hasBackendConfig());
+      const targetName = hasBackend
+        ? 'Cloud Run Backend (Gemini Proxy)'
+        : (App.settings.aiProvider === 'openrouter' ? 'OpenRouter' : 'Google AI Studio (Gemini)');
       App.showStatusMsg('apiTestStatus', `Đang kiểm tra kết nối tới ${targetName}...`, 'info');
       try {
         const reply = await App.callAI('Trả lời đúng 2 từ: Hallo Deutsch!', false, { tier: 'fast', maxOutputTokens: 100 });

@@ -5,7 +5,7 @@
  * - OpenRouter API & GitHub Gist API: Network-First
  */
 
-const CACHE_NAME = 'deutsch-studio-static-v5';
+const CACHE_NAME = 'deutsch-studio-static-v6';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -47,16 +47,15 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Always Network-First (or direct network) for Gemini API, OpenRouter API, GitHub Gist API, and non-GET requests
+  // Bypass SW caching for Gemini API, OpenRouter API, GitHub Gist API, Cloud Run /api/*, and non-GET requests
   const isApiHost =
     url.hostname.includes('generativelanguage.googleapis.com') ||
     url.hostname.includes('openrouter.ai') ||
-    url.hostname.includes('api.github.com');
+    url.hostname.includes('api.github.com') ||
+    url.hostname.endsWith('.run.app') ||
+    url.pathname.startsWith('/api/');
 
   if (req.method !== 'GET' || isApiHost) {
-    event.respondWith(
-      fetch(req).catch(() => caches.match(req))
-    );
     return;
   }
 

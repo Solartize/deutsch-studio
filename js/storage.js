@@ -12,9 +12,11 @@
 
   App.STORAGE_KEY = 'deutsch_studio_data_v1';
   App.SETTINGS_KEY = 'deutsch_studio_settings_v1';
+  App.SYNC_APP_ID = 'deutsch';
   App.DAY_MS = 24 * 60 * 60 * 1000;
   App.SRS_INTERVALS_DAYS = [1, 3, 7, 14];
   App.GIST_FILENAME = 'deutsch-studio-a1-backup.json';
+  App.SYNC_TIMEOUT_MS = 15000;
 
   App.getTodayKey = () => {
     const d = new Date();
@@ -96,6 +98,9 @@
     aiProvider: 'gemini',
     geminiApiKey: '',
     openrouterApiKey: '',
+    backendUrl: '',
+    backendPin: '',
+    lastBackendSyncedAt: '',
     githubToken: '',
     gistId: '',
     autoSync: false,
@@ -108,6 +113,38 @@
   };
 
   let autoSyncTimer = null;
+  let backendSyncInFlight = false;
+
+  App.normalizeBackendUrl = (raw) => String(raw || '').trim().replace(/\/+$/, '');
+
+  App.isValidHttpUrl = (url) => /^https?:\/\/[^/\s]+/i.test(String(url || '').trim());
+
+  App.getBackendConfig = () => ({
+    url: App.normalizeBackendUrl(App.settings.backendUrl),
+    pin: String(App.settings.backendPin || '').trim()
+  });
+
+  App.hasBackendConfig = () => {
+    const cfg = App.getBackendConfig();
+    return Boolean(cfg.url && App.isValidHttpUrl(cfg.url) && cfg.pin);
+  };
+
+  App.fetchWithTimeout = async (url, fetchOptions = {}, timeoutMs = 20000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...fetchOptions, signal: controller.signal });
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        const timeoutErr = new Error(`Quá thời gian chờ (${Math.round(timeoutMs / 1000)}s).`);
+        timeoutErr.isTimeout = true;
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   // ==================== CORE HELPERS ====================
   App.$ = (id) => document.getElementById(id);
@@ -453,11 +490,12 @@
           aiErrorLogs: App.normalizeAiErrorLogs(parsed.aiErrorLogs)
         };
       } else {
+        App.appData.updatedAt = new Date(0).toISOString();
         App.appData.vocab = window.DEUTSCH_DATA.SAMPLE_VOCAB.map(App.createVocabEntry);
         App.appData.grammar = JSON.parse(JSON.stringify(window.DEUTSCH_DATA.SAMPLE_GRAMMAR));
         App.appData.stats = App.createDefaultStats();
         App.appData.aiErrorLogs = [];
-        App.saveData(false);
+        App.saveData(false, true);
       }
     } catch (e) {
       console.warn('Could not load appData:', e);
@@ -471,15 +509,24 @@
     App.updateHeaderDots();
   };
 
-  App.saveData = (triggerAutoSync = true) => {
-    App.appData.updatedAt = new Date().toISOString();
+  App.saveData = (triggerAutoSync = true, preserveUpdatedAt = false) => {
+    if (!preserveUpdatedAt) {
+      App.appData.updatedAt = new Date().toISOString();
+    }
     localStorage.setItem(App.STORAGE_KEY, JSON.stringify(App.appData));
     App.updateBadges();
-    if (triggerAutoSync && App.settings.autoSync && App.settings.githubToken && App.settings.gistId) {
-      clearTimeout(autoSyncTimer);
-      autoSyncTimer = setTimeout(() => {
-        App.pushToGist(true);
-      }, 1500);
+    if (triggerAutoSync && App.settings.autoSync) {
+      if (App.hasBackendConfig()) {
+        clearTimeout(autoSyncTimer);
+        autoSyncTimer = setTimeout(() => {
+          App.pushToBackend(true);
+        }, 1500);
+      } else if (App.settings.githubToken && App.settings.gistId) {
+        clearTimeout(autoSyncTimer);
+        autoSyncTimer = setTimeout(() => {
+          App.pushToGist(true);
+        }, 1500);
+      }
     }
   };
 
@@ -489,11 +536,18 @@
   };
 
   App.updateHeaderDots = () => {
+    const hasBackend = App.hasBackendConfig();
     App.$('apiStatusDot').classList.toggle(
       'connected',
-      Boolean(App.settings.geminiApiKey || App.settings.openrouterApiKey)
+      hasBackend || Boolean(App.settings.geminiApiKey || App.settings.openrouterApiKey)
     );
-    App.$('syncStatusDot').classList.toggle('connected', Boolean(App.settings.githubToken && App.settings.gistId));
+    App.$('syncStatusDot').classList.toggle(
+      'connected',
+      hasBackend || Boolean(App.settings.githubToken && App.settings.gistId)
+    );
+    if (typeof App.updateBackendProxyBanner === 'function') {
+      App.updateBackendProxyBanner();
+    }
   };
 
   App.updateBadges = () => {
@@ -501,6 +555,387 @@
     const dueCount = App.appData.vocab.filter(App.isVocabDue).length;
     App.$('badgeDueCount').textContent = dueCount;
     App.$('badgeGrammarCount').textContent = App.appData.grammar.length;
+  };
+
+  // ==================== CLOUD RUN BACKEND SYNC ====================
+  function formatSyncTimestamp(iso) {
+    const ms = Date.parse(iso || '');
+    if (Number.isNaN(ms) || ms <= 0) return 'chưa chỉnh sửa';
+    return new Date(ms).toLocaleString('vi-VN');
+  }
+
+  function setBackendSyncButtonsDisabled(disabled) {
+    ['btnSyncBackend', 'btnPushBackend', 'btnPullBackend'].forEach((id) => {
+      const btn = App.$(id);
+      if (btn) btn.disabled = disabled;
+    });
+  }
+
+  async function buildBackendError(res) {
+    const errData = await res.json().catch(() => ({}));
+    const rawMsg = typeof errData?.error === 'string'
+      ? errData.error
+      : (errData?.error?.message || errData?.message || `HTTP ${res.status}`);
+    if (res.status === 401 || res.status === 403) {
+      const err = new Error('Sai mã PIN cá nhân! Vui lòng kiểm tra lại.');
+      err.status = res.status;
+      err.isAuthError = true;
+      return err;
+    }
+    const err = new Error(rawMsg);
+    err.status = res.status;
+    return err;
+  }
+
+  function normalizeBackendCatchError(err) {
+    if (err && (err.isAuthError || err.isTimeout || err.status)) return err;
+    if (err && err.name === 'TypeError') {
+      return new Error('Không kết nối được tới Backend (kiểm tra URL, mạng hoặc CORS).');
+    }
+    return err instanceof Error ? err : new Error(String(err || 'Lỗi không rõ'));
+  }
+
+  function readBackendInputs(silent = false) {
+    const $ = App.$;
+    const url = silent
+      ? App.normalizeBackendUrl(App.settings.backendUrl)
+      : App.normalizeBackendUrl($('inputBackendUrl')?.value);
+    const pin = silent
+      ? String(App.settings.backendPin || '').trim()
+      : String($('inputBackendPin')?.value || '').trim();
+
+    if (!url || !pin) {
+      if (!silent) {
+        const msg = 'Vui lòng nhập đủ URL Backend (Cloud Run) và Mã PIN cá nhân.';
+        App.showStatusMsg('syncStatusMsg', msg, 'err');
+        App.toast(msg, 'warn');
+      }
+      return null;
+    }
+    if (!App.isValidHttpUrl(url)) {
+      if (!silent) {
+        const msg = 'URL Backend phải bắt đầu bằng https:// hoặc http://';
+        App.showStatusMsg('syncStatusMsg', msg, 'err');
+        App.toast(msg, 'warn');
+      }
+      return null;
+    }
+    return { url, pin };
+  }
+
+  function commitBackendSyncSuccess(url, pin, syncedUpdatedAt) {
+    App.settings.backendUrl = url;
+    App.settings.backendPin = pin;
+    App.settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+    if (syncedUpdatedAt) {
+      App.settings.lastBackendSyncedAt = syncedUpdatedAt;
+    }
+    App.saveSettings();
+    const infoEl = App.$('lastSyncInfo');
+    if (infoEl) infoEl.textContent = `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`;
+  }
+
+  function getBackendSyncEndpoint(url) {
+    return `${url}/api/sync/${encodeURIComponent(App.SYNC_APP_ID)}`;
+  }
+
+  async function fetchBackendSnapshot(url, pin) {
+    let res;
+    try {
+      res = await App.fetchWithTimeout(
+        getBackendSyncEndpoint(url),
+        {
+          method: 'GET',
+          headers: {
+            'x-app-pin': pin,
+            'Accept': 'application/json'
+          },
+          cache: 'no-store'
+        },
+        App.SYNC_TIMEOUT_MS
+      );
+    } catch (err) {
+      throw normalizeBackendCatchError(err);
+    }
+
+    if (res.status === 404 || res.status === 204) {
+      return { exists: false, data: null, updatedAt: '' };
+    }
+    if (!res.ok) {
+      throw await buildBackendError(res);
+    }
+
+    const payload = await res.json().catch(() => null);
+    if (!payload || typeof payload !== 'object') {
+      return { exists: false, data: null, updatedAt: '' };
+    }
+
+    if (Object.prototype.hasOwnProperty.call(payload, 'data')) {
+      if (!payload.data || typeof payload.data !== 'object') {
+        return { exists: false, data: null, updatedAt: '' };
+      }
+      return {
+        exists: true,
+        data: payload.data,
+        updatedAt: payload.updatedAt || payload.data.updatedAt || ''
+      };
+    }
+
+    const hasAppKeys = Array.isArray(payload.vocab) || Array.isArray(payload.grammar) || Array.isArray(payload.topics);
+    if (!hasAppKeys) {
+      return { exists: false, data: null, updatedAt: '' };
+    }
+    return {
+      exists: true,
+      data: payload,
+      updatedAt: payload.updatedAt || ''
+    };
+  }
+
+  async function performBackendPush(url, pin, silent) {
+    const rawLocalTime = Date.parse(App.appData?.updatedAt || '');
+    const pushUpdatedAt = (!Number.isNaN(rawLocalTime) && rawLocalTime > 0)
+      ? App.appData.updatedAt
+      : new Date().toISOString();
+
+    if (App.appData.updatedAt !== pushUpdatedAt) {
+      App.appData.updatedAt = pushUpdatedAt;
+      localStorage.setItem(App.STORAGE_KEY, JSON.stringify(App.appData));
+    }
+
+    if (!silent) App.showStatusMsg('syncStatusMsg', 'Đang đẩy dữ liệu lên Cloud Run...', 'info');
+    let res;
+    try {
+      res = await App.fetchWithTimeout(
+        getBackendSyncEndpoint(url),
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-app-pin': pin
+          },
+          body: JSON.stringify({
+            data: App.appData,
+            updatedAt: pushUpdatedAt
+          })
+        },
+        App.SYNC_TIMEOUT_MS
+      );
+    } catch (err) {
+      throw normalizeBackendCatchError(err);
+    }
+
+    if (!res.ok) {
+      throw await buildBackendError(res);
+    }
+
+    const resData = await res.json().catch(() => ({}));
+    const syncedAt = (resData && typeof resData.updatedAt === 'string' && !Number.isNaN(Date.parse(resData.updatedAt)))
+      ? resData.updatedAt
+      : pushUpdatedAt;
+
+    if (App.appData.updatedAt !== syncedAt) {
+      App.appData.updatedAt = syncedAt;
+      localStorage.setItem(App.STORAGE_KEY, JSON.stringify(App.appData));
+    }
+
+    commitBackendSyncSuccess(url, pin, syncedAt);
+    if (!silent) {
+      App.showStatusMsg('syncStatusMsg', 'Đẩy dữ liệu lên Cloud Run thành công!', 'ok');
+      App.toast('Đã đẩy dữ liệu lên Cloud thành công!', 'success');
+    }
+  }
+
+  function applyBackendPullSnapshot(url, pin, remote) {
+    const syncedAt = remote.updatedAt || remote.data?.updatedAt || new Date().toISOString();
+    App.applyImportedData(remote.data, { updatedAt: syncedAt });
+    commitBackendSyncSuccess(url, pin, syncedAt);
+    App.showStatusMsg('syncStatusMsg', 'Kéo dữ liệu từ Cloud Run về thành công!', 'ok');
+    App.toast('Đã đồng bộ dữ liệu từ Cloud về!', 'success');
+  }
+
+  App.pushToBackend = async (silent = false) => {
+    const cfg = readBackendInputs(silent);
+    if (!cfg) return false;
+    if (backendSyncInFlight) {
+      if (!silent) App.toast('Đang đồng bộ dữ liệu, vui lòng đợi...', 'info');
+      return false;
+    }
+
+    backendSyncInFlight = true;
+    if (!silent) setBackendSyncButtonsDisabled(true);
+    try {
+      if (!silent) App.showStatusMsg('syncStatusMsg', 'Đang kiểm tra phiên bản trên Cloud...', 'info');
+      const remote = await fetchBackendSnapshot(cfg.url, cfg.pin);
+      if (remote.exists) {
+        const remoteTime = Date.parse(remote.updatedAt || '');
+        const baseSyncTime = Date.parse(App.settings.lastBackendSyncedAt || '');
+        const localTime = Date.parse(App.appData?.updatedAt || '');
+        const isRemoteNewer = !Number.isNaN(remoteTime) && (
+          !Number.isNaN(baseSyncTime)
+            ? remoteTime > baseSyncTime
+            : (Number.isNaN(localTime) || remoteTime > localTime)
+        );
+        if (isRemoteNewer) {
+          if (silent) {
+            App.toast('Đã hủy tự động đẩy vì Cloud có dữ liệu mới hơn.', 'warn');
+            return false;
+          }
+          const ok = confirm(
+            `Dữ liệu trên Cloud (${formatSyncTimestamp(remote.updatedAt)}) mới hơn trên máy này (${formatSyncTimestamp(App.appData?.updatedAt)}).\n\nBạn có chắc muốn ghi đè dữ liệu trên Cloud không?`
+          );
+          if (!ok) {
+            App.showStatusMsg('syncStatusMsg', 'Đã hủy đẩy lên để tránh ghi đè dữ liệu mới hơn trên Cloud.', 'info');
+            App.toast('Đã hủy đẩy dữ liệu để giữ bản mới hơn trên Cloud.', 'info');
+            return false;
+          }
+        }
+      }
+
+      await performBackendPush(cfg.url, cfg.pin, silent);
+      return true;
+    } catch (err) {
+      const normalized = normalizeBackendCatchError(err);
+      const errMsg = normalized.isAuthError ? normalized.message : `Lỗi đẩy lên Cloud: ${normalized.message}`;
+      if (!silent) {
+        App.showStatusMsg('syncStatusMsg', errMsg, 'err');
+        App.toast(errMsg, 'error');
+      } else {
+        App.toast(normalized.isAuthError ? 'Sai mã PIN! Tự động đồng bộ thất bại.' : `Tự động đồng bộ thất bại: ${normalized.message}`, 'error');
+      }
+      return false;
+    } finally {
+      backendSyncInFlight = false;
+      if (!silent) setBackendSyncButtonsDisabled(false);
+    }
+  };
+
+  App.pullFromBackend = async () => {
+    const cfg = readBackendInputs(false);
+    if (!cfg) return false;
+    if (backendSyncInFlight) {
+      App.toast('Đang đồng bộ dữ liệu, vui lòng đợi...', 'info');
+      return false;
+    }
+
+    backendSyncInFlight = true;
+    setBackendSyncButtonsDisabled(true);
+    try {
+      App.showStatusMsg('syncStatusMsg', 'Đang kéo dữ liệu từ Cloud Run...', 'info');
+      const remote = await fetchBackendSnapshot(cfg.url, cfg.pin);
+      if (!remote.exists) {
+        const msg = `Chưa có dữ liệu trên Cloud cho "${App.SYNC_APP_ID}". Hãy bấm Đẩy lên để tạo bản sao lưu đầu tiên.`;
+        App.showStatusMsg('syncStatusMsg', msg, 'info');
+        App.toast('Chưa có dữ liệu trên Cloud.', 'info');
+        return false;
+      }
+
+      const remoteTime = Date.parse(remote.updatedAt || '');
+      const localTime = Date.parse(App.appData?.updatedAt || '');
+      const baseSyncTime = Date.parse(App.settings.lastBackendSyncedAt || '');
+      const hasLocalEdits = !Number.isNaN(localTime) && localTime > 0 && (Number.isNaN(baseSyncTime) || localTime > baseSyncTime);
+      const isLocalNewer = hasLocalEdits && !Number.isNaN(remoteTime) && localTime > remoteTime;
+
+      if (isLocalNewer) {
+        const ok = confirm(
+          `Dữ liệu trên máy này (${formatSyncTimestamp(App.appData?.updatedAt)}) mới hơn trên Cloud (${formatSyncTimestamp(remote.updatedAt)}).\n\nBạn có chắc muốn kéo từ Cloud về và ghi đè dữ liệu trên máy không?`
+        );
+        if (!ok) {
+          App.showStatusMsg('syncStatusMsg', 'Đã hủy kéo về để giữ dữ liệu mới hơn trên máy.', 'info');
+          App.toast('Đã hủy kéo về để giữ bản mới hơn trên máy.', 'info');
+          return false;
+        }
+      }
+
+      applyBackendPullSnapshot(cfg.url, cfg.pin, remote);
+      return true;
+    } catch (err) {
+      const normalized = normalizeBackendCatchError(err);
+      const errMsg = normalized.isAuthError ? normalized.message : `Lỗi kéo từ Cloud: ${normalized.message}`;
+      App.showStatusMsg('syncStatusMsg', errMsg, 'err');
+      App.toast(errMsg, 'error');
+      return false;
+    } finally {
+      backendSyncInFlight = false;
+      setBackendSyncButtonsDisabled(false);
+    }
+  };
+
+  App.syncWithBackend = async () => {
+    const cfg = readBackendInputs(false);
+    if (!cfg) return false;
+    if (backendSyncInFlight) {
+      App.toast('Đang đồng bộ dữ liệu, vui lòng đợi...', 'info');
+      return false;
+    }
+
+    backendSyncInFlight = true;
+    setBackendSyncButtonsDisabled(true);
+    try {
+      App.showStatusMsg('syncStatusMsg', 'Đang so sánh thời gian cập nhật với Cloud...', 'info');
+      const remote = await fetchBackendSnapshot(cfg.url, cfg.pin);
+
+      if (!remote.exists) {
+        await performBackendPush(cfg.url, cfg.pin, false);
+        return true;
+      }
+
+      const remoteTime = Date.parse(remote.updatedAt || '');
+      const localTime = Date.parse(App.appData?.updatedAt || '');
+      const baseSyncTime = Date.parse(App.settings.lastBackendSyncedAt || '');
+
+      if (Number.isNaN(remoteTime)) {
+        const msg = 'Bản sao lưu trên Cloud không có mốc thời gian cập nhật. Hãy chọn thủ công Đẩy lên hoặc Kéo về.';
+        App.showStatusMsg('syncStatusMsg', msg, 'info');
+        App.toast('Vui lòng chọn Đẩy lên hoặc Kéo về thủ công.', 'warn');
+        return false;
+      }
+
+      if (!Number.isNaN(localTime) && localTime > 0 && Math.abs(localTime - remoteTime) < 1000) {
+        commitBackendSyncSuccess(cfg.url, cfg.pin, remote.updatedAt || App.appData.updatedAt);
+        App.showStatusMsg('syncStatusMsg', 'Dữ liệu trên máy và trên Cloud đã khớp nhau.', 'ok');
+        App.toast('Dữ liệu đã đồng bộ mới nhất!', 'success');
+        return true;
+      }
+
+      const bothChanged = !Number.isNaN(baseSyncTime) && !Number.isNaN(localTime) && localTime > baseSyncTime && remoteTime > baseSyncTime;
+      const shouldPull = Number.isNaN(localTime) || localTime <= 0 || remoteTime > localTime;
+
+      if (shouldPull) {
+        if (bothChanged) {
+          const ok = confirm(
+            `Cả hai thiết bị đều có thay đổi mới kể từ lần đồng bộ trước.\nCloud: ${formatSyncTimestamp(remote.updatedAt)} (mới hơn)\nMáy này: ${formatSyncTimestamp(App.appData?.updatedAt)}\n\nBấm OK để kéo bản trên Cloud về, hoặc Hủy để chọn thủ công.`
+          );
+          if (!ok) {
+            App.showStatusMsg('syncStatusMsg', 'Đã hủy đồng bộ. Bạn có thể chọn Đẩy lên hoặc Kéo về thủ công.', 'info');
+            return false;
+          }
+        }
+        applyBackendPullSnapshot(cfg.url, cfg.pin, remote);
+        return true;
+      }
+
+      if (bothChanged) {
+        const ok = confirm(
+          `Cả hai thiết bị đều có thay đổi mới kể từ lần đồng bộ trước.\nMáy này: ${formatSyncTimestamp(App.appData?.updatedAt)} (mới hơn)\nCloud: ${formatSyncTimestamp(remote.updatedAt)}\n\nBấm OK để đẩy bản trên máy lên Cloud, hoặc Hủy để chọn thủ công.`
+        );
+        if (!ok) {
+          App.showStatusMsg('syncStatusMsg', 'Đã hủy đồng bộ. Bạn có thể chọn Đẩy lên hoặc Kéo về thủ công.', 'info');
+          return false;
+        }
+      }
+      await performBackendPush(cfg.url, cfg.pin, false);
+      return true;
+    } catch (err) {
+      const normalized = normalizeBackendCatchError(err);
+      const errMsg = normalized.isAuthError ? normalized.message : `Lỗi đồng bộ Cloud: ${normalized.message}`;
+      App.showStatusMsg('syncStatusMsg', errMsg, 'err');
+      App.toast(errMsg, 'error');
+      return false;
+    } finally {
+      backendSyncInFlight = false;
+      setBackendSyncButtonsDisabled(false);
+    }
   };
 
   // ==================== GITHUB GIST SYNC ====================
@@ -730,13 +1165,15 @@
     App.toast('Đã xuất file TXT.', 'success');
   };
 
-  App.applyImportedData = (imported) => {
+  App.applyImportedData = (imported, options = {}) => {
     if (!imported || typeof imported !== 'object') {
       throw new Error('File JSON không hợp lệ.');
     }
+    const resolvedUpdatedAt = options.updatedAt || imported.updatedAt || new Date().toISOString();
+    const shouldPreserveUpdatedAt = Boolean(options.updatedAt || imported.updatedAt);
     App.appData = {
       version: 2,
-      updatedAt: imported.updatedAt || new Date().toISOString(),
+      updatedAt: resolvedUpdatedAt,
       topics: Array.isArray(imported.topics) && imported.topics.length ? imported.topics : [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
       vocab: Array.isArray(imported.vocab) ? imported.vocab.map(App.createVocabEntry) : [],
       grammar: Array.isArray(imported.grammar) ? imported.grammar : [],
@@ -745,8 +1182,27 @@
       stats: App.normalizeStats(imported.stats),
       aiErrorLogs: App.normalizeAiErrorLogs(imported.aiErrorLogs)
     };
-    App.saveData(false);
+    App.saveData(false, shouldPreserveUpdatedAt);
     App.renderAll();
+  };
+
+  App.openSyncModal = () => {
+    const $ = App.$;
+    if ($('inputBackendUrl')) $('inputBackendUrl').value = App.settings.backendUrl || '';
+    if ($('inputBackendPin')) $('inputBackendPin').value = App.settings.backendPin || '';
+    $('inputGithubToken').value = App.settings.githubToken || '';
+    $('inputGistId').value = App.settings.gistId || '';
+    $('toggleAutoSync').checked = Boolean(App.settings.autoSync);
+    $('syncStatusMsg').classList.add('hidden');
+    $('lastSyncInfo').textContent = App.settings.lastSyncAt
+      ? `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`
+      : 'Chưa đồng bộ lần nào.';
+
+    const gistDetails = $('gistSyncDetails');
+    if (gistDetails) {
+      gistDetails.open = Boolean(!App.hasBackendConfig() && App.settings.githubToken && App.settings.gistId);
+    }
+    App.openModal('modalSync');
   };
 
   // ==================== STORAGE & SYNC EVENTS ====================
@@ -779,25 +1235,36 @@
       e.target.value = '';
     });
 
-    // GitHub Gist Sync Modal
-    $('btnOpenSyncModal').addEventListener('click', () => {
-      $('inputGithubToken').value = App.settings.githubToken;
-      $('inputGistId').value = App.settings.gistId;
-      $('toggleAutoSync').checked = Boolean(App.settings.autoSync);
-      $('syncStatusMsg').classList.add('hidden');
-      $('lastSyncInfo').textContent = App.settings.lastSyncAt
-        ? `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`
-        : 'Chưa đồng bộ lần nào.';
-      App.openModal('modalSync');
-    });
+    // Sync Modal (Cloud Run + GitHub Gist)
+    $('btnOpenSyncModal').addEventListener('click', App.openSyncModal);
     $('btnSaveSyncConfig').addEventListener('click', () => {
+      const backendUrl = App.normalizeBackendUrl($('inputBackendUrl')?.value);
+      const backendPin = String($('inputBackendPin')?.value || '').trim();
+      if (backendUrl && !App.isValidHttpUrl(backendUrl)) {
+        const msg = 'URL Backend phải bắt đầu bằng https:// hoặc http://';
+        App.showStatusMsg('syncStatusMsg', msg, 'err');
+        App.toast(msg, 'warn');
+        return;
+      }
+      if (backendUrl && !backendPin) {
+        App.toast('Đã lưu URL Backend. Hãy nhập thêm Mã PIN cá nhân để kích hoạt đồng bộ & proxy AI.', 'warn');
+      } else {
+        App.toast('Đã lưu cấu hình đồng bộ.', 'success');
+      }
+      if (App.normalizeBackendUrl(App.settings.backendUrl) !== backendUrl) {
+        App.settings.lastBackendSyncedAt = '';
+      }
+      App.settings.backendUrl = backendUrl;
+      App.settings.backendPin = backendPin;
       App.settings.githubToken = $('inputGithubToken').value.trim();
       App.settings.gistId = $('inputGistId').value.trim();
       App.settings.autoSync = $('toggleAutoSync').checked;
       App.saveSettings();
-      App.toast('Đã lưu cấu hình đồng bộ GitHub Gist.', 'success');
       App.closeModal('modalSync');
     });
+    if ($('btnSyncBackend')) $('btnSyncBackend').addEventListener('click', App.syncWithBackend);
+    if ($('btnPushBackend')) $('btnPushBackend').addEventListener('click', () => App.pushToBackend(false));
+    if ($('btnPullBackend')) $('btnPullBackend').addEventListener('click', App.pullFromBackend);
     $('btnCreateGist').addEventListener('click', App.createNewGist);
     $('btnPushGist').addEventListener('click', () => App.pushToGist(false));
     $('btnPullGist').addEventListener('click', App.pullFromGist);

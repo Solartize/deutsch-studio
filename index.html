@@ -49,7 +49,7 @@
           <span class="btn-label">API Key</span>
         </button>
 
-        <button id="btnOpenSyncModal" class="btn btn-ghost btn-sm" title="Đồng bộ GitHub Gist">
+        <button id="btnOpenSyncModal" class="btn btn-ghost btn-sm" title="Đồng bộ Cloud Run / GitHub Gist">
           <span class="status-dot" id="syncStatusDot"></span>
           <span class="btn-label">Đồng bộ</span>
         </button>
@@ -954,6 +954,13 @@
       </div>
       <div class="modal-body">
         <p class="muted">Hỗ trợ <strong>Google AI Studio (Gemini)</strong> làm nguồn chính và tự động dự phòng (fallback) 2 chiều với <strong>OpenRouter</strong>. Toàn bộ Key được lưu cục bộ trong <code>localStorage</code>.</p>
+        <div id="backendProxyBanner" class="backend-proxy-banner">
+          <div class="backend-proxy-banner-text">
+            <strong>☁️ Cloud Run Proxy:</strong>
+            <span id="backendProxyBannerText">Mẹo: Nhập URL Backend (Cloud Run) và Mã PIN cá nhân trong mục Đồng bộ để gọi Gemini qua proxy mà không cần lưu API Key trên trình duyệt.</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnGoToBackendSync">Cấu hình Backend</button>
+        </div>
         <div class="form-group">
           <label for="selectAiProvider">Nguồn AI ưu tiên (Primary Provider)</label>
           <select id="selectAiProvider">
@@ -972,6 +979,7 @@
         <div class="model-chain-box">
           <div class="model-chain-title">⚡ Phân luồng Model &amp; Tự động dự phòng (Fallback 2 chiều):</div>
           <ol class="model-chain-list">
+            <li><strong>Ưu tiên Cloud Run Proxy (nếu đã cấu hình):</strong> Gọi <code>POST {URL}/api/gemini</code> kèm header <code>x-app-pin</code>; nếu lỗi hoặc chưa nhập sẽ tự động fallback về các API Key bên dưới.</li>
             <li><strong>Tốc độ nhanh &amp; Chấm phát âm:</strong> <code>gemini-3.5-flash-lite</code> (điền nhanh, trích xuất đoạn văn, tạo câu hỏi, nghe &amp; chấm phát âm trực tiếp)</li>
             <li><strong>Chấm lỗi &amp; hội thoại:</strong> <code>gemini-3.8-flash</code> (AI chấm &amp; sửa lỗi câu dịch, tạo &amp; phân tích hội thoại Roleplay)</li>
             <li><strong>Fallback OpenRouter:</strong> <code>openrouter/free</code> → <code>mistral-small-3.1-24b:free</code> → <code>llama-3.3-70b:free</code> (nếu ưu tiên OpenRouter mà lỗi 429 hoặc quá 6s sẽ tự chuyển sang Gemini)</li>
@@ -989,37 +997,67 @@
     </div>
   </div>
 
-  <!-- 2. GITHUB GIST SYNC MODAL -->
+  <!-- 2. SYNC MODAL (CLOUD RUN BACKEND + GITHUB GIST) -->
   <div class="modal-backdrop hidden" id="modalSync">
     <div class="modal">
       <div class="modal-header">
-        <h3>☁️ Đồng bộ GitHub Gist</h3>
+        <h3>☁️ Đồng bộ dữ liệu</h3>
         <button type="button" class="modal-close" data-close-modal="modalSync">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="muted">Đồng bộ toàn bộ từ vựng, tiến độ học, bảng động từ và ngữ pháp giữa PC và điện thoại qua GitHub Gist bí mật.</p>
-        <div class="form-group">
-          <label for="inputGithubToken">GitHub Personal Access Token (quyền <code>gist</code>)</label>
-          <input type="password" id="inputGithubToken" placeholder="ghp_... hoặc github_pat_..." autocomplete="off" />
-        </div>
-        <div class="form-group">
-          <label for="inputGistId">Gist ID (để trống nếu muốn tạo mới)</label>
-          <div class="input-inline">
-            <input type="text" id="inputGistId" placeholder="VD: a1b2c3d4e5f6..." />
-            <button type="button" class="btn btn-secondary btn-sm" id="btnCreateGist">✨ Tạo Gist mới</button>
+        <p class="muted">Đồng bộ toàn bộ từ vựng, tiến độ học, bảng động từ và ngữ pháp giữa laptop và điện thoại (app: <code>deutsch</code>). Thông tin được lưu cục bộ trong <code>localStorage</code>.</p>
+
+        <div class="sync-section">
+          <div class="sync-section-header">
+            <div class="sync-section-title">⚡ Backend cá nhân (Google Cloud Run)</div>
+            <p class="muted small">Khi đã nhập đủ URL &amp; Mã PIN, ứng dụng sẽ đồng bộ qua Cloud Run và ưu tiên gọi Gemini AI qua proxy.</p>
+          </div>
+          <div class="form-group">
+            <label for="inputBackendUrl">URL Backend (Cloud Run)</label>
+            <input type="url" id="inputBackendUrl" placeholder="https://your-service-xxxxx.a.run.app" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="form-group">
+            <label for="inputBackendPin">Mã PIN cá nhân</label>
+            <input type="password" id="inputBackendPin" placeholder="Nhập mã PIN cá nhân..." autocomplete="off" />
+          </div>
+          <div class="sync-action-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnSyncBackend">🔄 Đồng bộ ngay</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPushBackend">⬆️ Đẩy lên</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPullBackend">⬇️ Kéo về</button>
           </div>
         </div>
+
         <label class="switch-label sync-toggle">
           <input type="checkbox" id="toggleAutoSync" />
-          <span>Tự động đồng bộ (Push) khi thêm / sửa dữ liệu</span>
+          <span>Tự động đẩy lên (Push) khi thêm / sửa dữ liệu</span>
         </label>
         <div id="syncStatusMsg" class="status-msg hidden"></div>
         <p class="muted small" id="lastSyncInfo">Chưa đồng bộ lần nào.</p>
+
+        <details id="gistSyncDetails" class="sync-legacy-details">
+          <summary>🐙 Đồng bộ qua GitHub Gist (tùy chọn cũ)</summary>
+          <div class="sync-legacy-body">
+            <div class="form-group">
+              <label for="inputGithubToken">GitHub Personal Access Token (quyền <code>gist</code>)</label>
+              <input type="password" id="inputGithubToken" placeholder="ghp_... hoặc github_pat_..." autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label for="inputGistId">Gist ID (để trống nếu muốn tạo mới)</label>
+              <div class="input-inline">
+                <input type="text" id="inputGistId" placeholder="VD: a1b2c3d4e5f6..." />
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCreateGist">✨ Tạo Gist mới</button>
+              </div>
+            </div>
+            <div class="sync-action-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnPullGist">⬇️ Kéo về (Pull)</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnPushGist">⬆️ Đẩy lên (Push)</button>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" id="btnPullGist">⬇️ Kéo về (Pull)</button>
-        <button type="button" class="btn btn-primary" id="btnPushGist">⬆️ Đẩy lên (Push)</button>
-        <button type="button" class="btn btn-ghost" id="btnSaveSyncConfig">Lưu cấu hình</button>
+        <button type="button" class="btn btn-ghost" data-close-modal="modalSync">Đóng</button>
+        <button type="button" class="btn btn-primary" id="btnSaveSyncConfig">Lưu cấu hình</button>
       </div>
     </div>
   </div>
