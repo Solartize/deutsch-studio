@@ -100,6 +100,7 @@
     openrouterApiKey: '',
     backendUrl: '',
     backendPin: '',
+    pullMergeMode: 'merge',
     lastBackendSyncedAt: '',
     githubToken: '',
     gistId: '',
@@ -537,14 +538,23 @@
 
   App.updateHeaderDots = () => {
     const hasBackend = App.hasBackendConfig();
-    App.$('apiStatusDot').classList.toggle(
-      'connected',
-      hasBackend || Boolean(App.settings.geminiApiKey || App.settings.openrouterApiKey)
-    );
-    App.$('syncStatusDot').classList.toggle(
-      'connected',
-      hasBackend || Boolean(App.settings.githubToken && App.settings.gistId)
-    );
+    const apiDot = App.$('apiStatusDot');
+    const syncDot = App.$('syncStatusDot');
+    if (apiDot) {
+      apiDot.classList.toggle(
+        'connected',
+        hasBackend || Boolean(App.settings.geminiApiKey || App.settings.openrouterApiKey)
+      );
+    }
+    if (syncDot) {
+      syncDot.classList.toggle(
+        'connected',
+        hasBackend || Boolean(App.settings.githubToken && App.settings.gistId)
+      );
+    }
+    if (typeof App.updateBackendConnectionCard === 'function') {
+      App.updateBackendConnectionCard();
+    }
     if (typeof App.updateBackendProxyBanner === 'function') {
       App.updateBackendProxyBanner();
     }
@@ -558,18 +568,321 @@
   };
 
   // ==================== CLOUD RUN BACKEND SYNC ====================
+  function formatLastSyncTime(date = new Date()) {
+    const d = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  }
+
   function formatSyncTimestamp(iso) {
     const ms = Date.parse(iso || '');
     if (Number.isNaN(ms) || ms <= 0) return 'chưa chỉnh sửa';
-    return new Date(ms).toLocaleString('vi-VN');
+    return formatLastSyncTime(new Date(ms));
   }
 
-  function setBackendSyncButtonsDisabled(disabled) {
-    ['btnSyncBackend', 'btnPushBackend', 'btnPullBackend'].forEach((id) => {
-      const btn = App.$(id);
-      if (btn) btn.disabled = disabled;
-    });
+  function updateLastSyncDisplay() {
+    const infoEl = App.$('lastSyncInfo');
+    if (!infoEl) return;
+    infoEl.textContent = App.settings.lastSyncAt
+      ? `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`
+      : 'Đồng bộ lần cuối: Chưa đồng bộ';
   }
+
+  const BACKEND_SYNC_BTN_IDS = ['btnSyncBackend', 'btnPushBackend', 'btnPullBackend'];
+  const GIST_SYNC_BTN_IDS = ['btnCreateGist', 'btnPushGist', 'btnPullGist'];
+
+  function beginButtonLoading(activeBtnId, loadingLabel, groupIds) {
+    const activeBtn = activeBtnId ? App.$(activeBtnId) : null;
+    const origHtml = activeBtn ? activeBtn.innerHTML : '';
+
+    groupIds.forEach((id) => {
+      const btn = App.$(id);
+      if (btn) btn.disabled = true;
+    });
+
+    if (activeBtn) {
+      activeBtn.classList.add('is-loading');
+      activeBtn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span> ${App.escapeHtml(loadingLabel)}`;
+    }
+
+    return () => {
+      if (activeBtn) {
+        activeBtn.classList.remove('is-loading');
+        activeBtn.innerHTML = origHtml;
+      }
+      groupIds.forEach((id) => {
+        const btn = App.$(id);
+        if (btn) btn.disabled = false;
+      });
+    };
+  }
+
+  App.getSelectedPullMode = () => {
+    const checked = document.querySelector('input[name="syncPullMode"]:checked');
+    if (checked && (checked.value === 'merge' || checked.value === 'overwrite')) {
+      return checked.value;
+    }
+    return App.settings.pullMergeMode === 'overwrite' ? 'overwrite' : 'merge';
+  };
+
+  App.updateBackendConnectionCard = () => {
+    const card = App.$('backendConnectionCard');
+    const hostEl = App.$('backendConnectedHost');
+    if (!card || !hostEl) return;
+
+    const hasBackend = App.hasBackendConfig();
+    card.classList.toggle('hidden', !hasBackend);
+    if (!hasBackend) {
+      hostEl.textContent = '';
+      return;
+    }
+
+    const { url } = App.getBackendConfig();
+    let host = url;
+    try {
+      host = new URL(url).host || url;
+    } catch (_) {}
+    hostEl.textContent = host;
+  };
+
+  App.switchSyncTab = (tabName) => {
+    const activeTab = tabName === 'gist' ? 'gist' : 'cloudrun';
+    document.querySelectorAll('#syncModeTabs [data-sync-tab]').forEach((btn) => {
+      const isActive = btn.dataset.syncTab === activeTab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    });
+    const cloudPane = App.$('syncPaneCloudRun');
+    const gistPane = App.$('syncPaneGist');
+    if (cloudPane) cloudPane.classList.toggle('hidden', activeTab !== 'cloudrun');
+    if (gistPane) gistPane.classList.toggle('hidden', activeTab !== 'gist');
+  };
+
+  function getVocabSrsRank(v) {
+    if (!v) return -1;
+    if (v.status === 'mastered') return 100;
+    const lvl = Math.max(0, Math.min(4, Number(v.srsLevel) || 0));
+    const bonus = v.status === 'scheduled' ? 5 : v.status === 'due' ? 2 : 0;
+    return lvl * 10 + bonus;
+  }
+
+  function mergeSingleVocab(localItem, remoteItem) {
+    const l = App.createVocabEntry(localItem);
+    const r = App.createVocabEntry(remoteItem);
+    const lRank = getVocabSrsRank(l);
+    const rRank = getVocabSrsRank(r);
+
+    let winner = r;
+    let loser = l;
+    let keptLocalProgress = false;
+
+    if (lRank > rRank) {
+      winner = l;
+      loser = r;
+      keptLocalProgress = true;
+    } else if (lRank === rRank && (l.nextReview || 0) > (r.nextReview || 0)) {
+      winner = l;
+      loser = r;
+      keptLocalProgress = true;
+    }
+
+    const merged = {
+      ...winner,
+      plural: winner.plural || loser.plural || '',
+      note: winner.note || loser.note || '',
+      meaning: winner.meaning || loser.meaning || '',
+      wrongCount: Math.max(l.wrongCount || 0, r.wrongCount || 0)
+    };
+    return { entry: merged, keptLocalProgress };
+  }
+
+  App.mergeAppData = (localData, remoteData) => {
+    const local = localData && typeof localData === 'object' ? localData : {};
+    const remote = remoteData && typeof remoteData === 'object' ? remoteData : {};
+
+    // 1. Topics union
+    const topicSeen = new Set();
+    const topics = [];
+    [...(Array.isArray(remote.topics) ? remote.topics : []), ...(Array.isArray(local.topics) ? local.topics : [])].forEach((t) => {
+      const clean = String(t || '').trim();
+      const key = clean.toLowerCase();
+      if (clean && !topicSeen.has(key)) {
+        topicSeen.add(key);
+        topics.push(clean);
+      }
+    });
+    if (!topics.length) topics.push(...window.DEUTSCH_DATA.DEFAULT_TOPICS);
+
+    // 2. Vocab smart merge (keep higher SRS progress & union of words)
+    const remoteVocab = (Array.isArray(remote.vocab) ? remote.vocab : []).map(App.createVocabEntry);
+    const localVocab = (Array.isArray(local.vocab) ? local.vocab : []).map(App.createVocabEntry);
+    const mergedVocab = remoteVocab.map((v) => ({ ...v }));
+    const idToIdx = new Map();
+    const wordKeyToIdx = new Map();
+
+    const makeWordKey = (v) => `${String(v.article || '').trim().toLowerCase()}|${String(v.word || '').trim().toLowerCase()}`;
+
+    mergedVocab.forEach((v, idx) => {
+      if (v.id) idToIdx.set(v.id, idx);
+      const wk = makeWordKey(v);
+      if (v.word) wordKeyToIdx.set(wk, idx);
+    });
+
+    let localAdditionsOrHigherSrs = false;
+    localVocab.forEach((lv) => {
+      const wk = makeWordKey(lv);
+      let matchIdx = lv.id && idToIdx.has(lv.id) ? idToIdx.get(lv.id) : undefined;
+      if (matchIdx === undefined && lv.word && wordKeyToIdx.has(wk)) {
+        matchIdx = wordKeyToIdx.get(wk);
+      }
+      if (matchIdx !== undefined) {
+        const { entry, keptLocalProgress } = mergeSingleVocab(lv, mergedVocab[matchIdx]);
+        mergedVocab[matchIdx] = entry;
+        if (keptLocalProgress) localAdditionsOrHigherSrs = true;
+      } else {
+        const newIdx = mergedVocab.length;
+        mergedVocab.push({ ...lv });
+        if (lv.id) idToIdx.set(lv.id, newIdx);
+        if (lv.word) wordKeyToIdx.set(wk, newIdx);
+        localAdditionsOrHigherSrs = true;
+      }
+    });
+
+    // 3. Grammar union (preserve mastered = true from either side)
+    const remoteGrammar = Array.isArray(remote.grammar) ? remote.grammar : [];
+    const localGrammar = Array.isArray(local.grammar) ? local.grammar : [];
+    const mergedGrammar = remoteGrammar.map((g) => ({ ...g }));
+    const gIdMap = new Map();
+    const gTitleMap = new Map();
+    mergedGrammar.forEach((g, idx) => {
+      if (g?.id) gIdMap.set(g.id, idx);
+      const tk = String(g?.title || '').trim().toLowerCase();
+      if (tk) gTitleMap.set(tk, idx);
+    });
+    localGrammar.forEach((lg) => {
+      if (!lg || typeof lg !== 'object') return;
+      const tk = String(lg.title || '').trim().toLowerCase();
+      let idx = lg.id && gIdMap.has(lg.id) ? gIdMap.get(lg.id) : undefined;
+      if (idx === undefined && tk && gTitleMap.has(tk)) idx = gTitleMap.get(tk);
+      if (idx !== undefined) {
+        const rg = mergedGrammar[idx];
+        const mastered = Boolean(rg.mastered || lg.mastered);
+        if (lg.mastered && !rg.mastered) localAdditionsOrHigherSrs = true;
+        mergedGrammar[idx] = {
+          ...rg,
+          mastered,
+          explanation: rg.explanation || lg.explanation || '',
+          examples: (Array.isArray(rg.examples) && rg.examples.length >= (Array.isArray(lg.examples) ? lg.examples.length : 0))
+            ? rg.examples
+            : (Array.isArray(lg.examples) ? lg.examples : [])
+        };
+      } else {
+        const newIdx = mergedGrammar.length;
+        mergedGrammar.push({ ...lg });
+        if (lg.id) gIdMap.set(lg.id, newIdx);
+        if (tk) gTitleMap.set(tk, newIdx);
+        localAdditionsOrHigherSrs = true;
+      }
+    });
+
+    // 4. Custom verb sets union
+    const verbSets = [];
+    const vsSeen = new Set();
+    [...(Array.isArray(remote.customVerbSets) ? remote.customVerbSets : []), ...(Array.isArray(local.customVerbSets) ? local.customVerbSets : [])].forEach((vs) => {
+      if (!vs || typeof vs !== 'object') return;
+      const key = vs.id || String(vs.name || '').trim().toLowerCase();
+      if (key && !vsSeen.has(key)) {
+        vsSeen.add(key);
+        verbSets.push(vs);
+      }
+    });
+    if (verbSets.length > (Array.isArray(remote.customVerbSets) ? remote.customVerbSets.length : 0)) {
+      localAdditionsOrHigherSrs = true;
+    }
+
+    // 5. Table scores (keep higher accuracy)
+    const tableScores = { ...(remote.tableScores && typeof remote.tableScores === 'object' ? remote.tableScores : {}) };
+    if (local.tableScores && typeof local.tableScores === 'object') {
+      Object.keys(local.tableScores).forEach((k) => {
+        const ls = local.tableScores[k];
+        const rs = tableScores[k];
+        if (!rs) {
+          tableScores[k] = ls;
+          localAdditionsOrHigherSrs = true;
+        } else {
+          const lPct = ls && ls.total ? (ls.correct || 0) / ls.total : -1;
+          const rPct = rs && rs.total ? (rs.correct || 0) / rs.total : -1;
+          if (lPct > rPct) {
+            tableScores[k] = ls;
+            localAdditionsOrHigherSrs = true;
+          }
+        }
+      });
+    }
+
+    // 6. Stats (keep higher streak, bestStreak & todayReviewed)
+    const lStats = App.normalizeStats(local.stats);
+    const rStats = App.normalizeStats(remote.stats);
+    const today = App.getTodayKey();
+    const latestStudyDate = [lStats.lastStudyDate || '', rStats.lastStudyDate || ''].sort().pop() || '';
+    let mergedStreak = Math.max(lStats.streak, rStats.streak);
+    if (lStats.lastStudyDate !== rStats.lastStudyDate) {
+      mergedStreak = latestStudyDate === lStats.lastStudyDate ? lStats.streak : rStats.streak;
+    }
+    const mergedStats = App.normalizeStats({
+      streak: mergedStreak,
+      bestStreak: Math.max(lStats.bestStreak, rStats.bestStreak, mergedStreak),
+      lastStudyDate: latestStudyDate,
+      dailyGoal: lStats.dailyGoal || rStats.dailyGoal || 20,
+      todayDate: today,
+      todayReviewed: Math.max(
+        lStats.todayDate === today ? lStats.todayReviewed : 0,
+        rStats.todayDate === today ? rStats.todayReviewed : 0
+      )
+    });
+
+    // 7. AI Error Logs union
+    const errMap = new Map();
+    [...App.normalizeAiErrorLogs(remote.aiErrorLogs), ...App.normalizeAiErrorLogs(local.aiErrorLogs)].forEach((e) => {
+      const key = e.errorText.toLowerCase().replace(/\s+/g, ' ');
+      if (!errMap.has(key)) {
+        errMap.set(key, { ...e });
+      } else {
+        const cur = errMap.get(key);
+        const curTime = Date.parse(cur.updatedAt || '') || 0;
+        const newTime = Date.parse(e.updatedAt || '') || 0;
+        errMap.set(key, {
+          ...(newTime >= curTime ? e : cur),
+          count: Math.max(cur.count || 1, e.count || 1)
+        });
+      }
+    });
+    const aiErrorLogs = Array.from(errMap.values())
+      .sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0))
+      .slice(0, 100);
+
+    const rTime = Date.parse(remote.updatedAt || '') || 0;
+    const lTime = Date.parse(local.updatedAt || '') || 0;
+    const resolvedUpdatedAt = localAdditionsOrHigherSrs
+      ? new Date().toISOString()
+      : (rTime >= lTime && remote.updatedAt ? remote.updatedAt : (local.updatedAt || new Date().toISOString()));
+
+    return {
+      data: {
+        version: 2,
+        updatedAt: resolvedUpdatedAt,
+        topics,
+        vocab: mergedVocab,
+        grammar: mergedGrammar,
+        customVerbSets: verbSets,
+        tableScores,
+        stats: mergedStats,
+        aiErrorLogs
+      },
+      hadLocalPriority: localAdditionsOrHigherSrs
+    };
+  };
 
   async function buildBackendError(res) {
     const errData = await res.json().catch(() => ({}));
@@ -626,13 +939,13 @@
   function commitBackendSyncSuccess(url, pin, syncedUpdatedAt) {
     App.settings.backendUrl = url;
     App.settings.backendPin = pin;
-    App.settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+    App.settings.pullMergeMode = App.getSelectedPullMode();
+    App.settings.lastSyncAt = formatLastSyncTime(new Date());
     if (syncedUpdatedAt) {
       App.settings.lastBackendSyncedAt = syncedUpdatedAt;
     }
     App.saveSettings();
-    const infoEl = App.$('lastSyncInfo');
-    if (infoEl) infoEl.textContent = `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`;
+    updateLastSyncDisplay();
   }
 
   function getBackendSyncEndpoint(url) {
@@ -746,12 +1059,25 @@
     }
   }
 
-  function applyBackendPullSnapshot(url, pin, remote) {
-    const syncedAt = remote.updatedAt || remote.data?.updatedAt || new Date().toISOString();
-    App.applyImportedData(remote.data, { updatedAt: syncedAt });
-    commitBackendSyncSuccess(url, pin, syncedAt);
-    App.showStatusMsg('syncStatusMsg', 'Kéo dữ liệu từ Cloud Run về thành công!', 'ok');
-    App.toast('Đã đồng bộ dữ liệu từ Cloud về!', 'success');
+  function applyBackendPullSnapshot(url, pin, remote, pullMode = 'merge') {
+    const remoteUpdatedAt = remote.updatedAt || remote.data?.updatedAt || new Date().toISOString();
+    if (pullMode === 'merge') {
+      const { data: merged, hadLocalPriority } = App.mergeAppData(App.appData, {
+        ...remote.data,
+        updatedAt: remoteUpdatedAt
+      });
+      App.applyImportedData(merged, { updatedAt: merged.updatedAt });
+      commitBackendSyncSuccess(url, pin, hadLocalPriority ? remoteUpdatedAt : merged.updatedAt);
+      App.showStatusMsg('syncStatusMsg', 'Đã gộp thông minh dữ liệu từ Cloud Run (giữ tiến độ SRS cao hơn)!', 'ok');
+      App.toast('Đã gộp thông minh dữ liệu từ Cloud về!', 'success');
+      return { hadLocalPriority };
+    }
+
+    App.applyImportedData(remote.data, { updatedAt: remoteUpdatedAt });
+    commitBackendSyncSuccess(url, pin, remoteUpdatedAt);
+    App.showStatusMsg('syncStatusMsg', 'Đã kéo và ghi đè toàn bộ dữ liệu từ Cloud Run!', 'ok');
+    App.toast('Đã kéo dữ liệu từ Cloud về!', 'success');
+    return { hadLocalPriority: false };
   }
 
   App.pushToBackend = async (silent = false) => {
@@ -763,7 +1089,7 @@
     }
 
     backendSyncInFlight = true;
-    if (!silent) setBackendSyncButtonsDisabled(true);
+    const stopLoading = silent ? () => {} : beginButtonLoading('btnPushBackend', 'Đang đẩy...', BACKEND_SYNC_BTN_IDS);
     try {
       if (!silent) App.showStatusMsg('syncStatusMsg', 'Đang kiểm tra phiên bản trên Cloud...', 'info');
       const remote = await fetchBackendSnapshot(cfg.url, cfg.pin);
@@ -806,7 +1132,7 @@
       return false;
     } finally {
       backendSyncInFlight = false;
-      if (!silent) setBackendSyncButtonsDisabled(false);
+      stopLoading();
     }
   };
 
@@ -818,8 +1144,9 @@
       return false;
     }
 
+    const pullMode = App.getSelectedPullMode();
     backendSyncInFlight = true;
-    setBackendSyncButtonsDisabled(true);
+    const stopLoading = beginButtonLoading('btnPullBackend', 'Đang kéo...', BACKEND_SYNC_BTN_IDS);
     try {
       App.showStatusMsg('syncStatusMsg', 'Đang kéo dữ liệu từ Cloud Run...', 'info');
       const remote = await fetchBackendSnapshot(cfg.url, cfg.pin);
@@ -830,24 +1157,26 @@
         return false;
       }
 
-      const remoteTime = Date.parse(remote.updatedAt || '');
-      const localTime = Date.parse(App.appData?.updatedAt || '');
-      const baseSyncTime = Date.parse(App.settings.lastBackendSyncedAt || '');
-      const hasLocalEdits = !Number.isNaN(localTime) && localTime > 0 && (Number.isNaN(baseSyncTime) || localTime > baseSyncTime);
-      const isLocalNewer = hasLocalEdits && !Number.isNaN(remoteTime) && localTime > remoteTime;
+      if (pullMode === 'overwrite') {
+        const remoteTime = Date.parse(remote.updatedAt || '');
+        const localTime = Date.parse(App.appData?.updatedAt || '');
+        const baseSyncTime = Date.parse(App.settings.lastBackendSyncedAt || '');
+        const hasLocalEdits = !Number.isNaN(localTime) && localTime > 0 && (Number.isNaN(baseSyncTime) || localTime > baseSyncTime);
+        const isLocalNewer = hasLocalEdits && !Number.isNaN(remoteTime) && localTime > remoteTime;
 
-      if (isLocalNewer) {
-        const ok = confirm(
-          `Dữ liệu trên máy này (${formatSyncTimestamp(App.appData?.updatedAt)}) mới hơn trên Cloud (${formatSyncTimestamp(remote.updatedAt)}).\n\nBạn có chắc muốn kéo từ Cloud về và ghi đè dữ liệu trên máy không?`
-        );
-        if (!ok) {
-          App.showStatusMsg('syncStatusMsg', 'Đã hủy kéo về để giữ dữ liệu mới hơn trên máy.', 'info');
-          App.toast('Đã hủy kéo về để giữ bản mới hơn trên máy.', 'info');
-          return false;
+        if (isLocalNewer) {
+          const ok = confirm(
+            `Dữ liệu trên máy này (${formatSyncTimestamp(App.appData?.updatedAt)}) mới hơn trên Cloud (${formatSyncTimestamp(remote.updatedAt)}).\n\nBạn có chắc muốn kéo từ Cloud về và ghi đè toàn bộ dữ liệu trên máy không?`
+          );
+          if (!ok) {
+            App.showStatusMsg('syncStatusMsg', 'Đã hủy kéo về để giữ dữ liệu mới hơn trên máy.', 'info');
+            App.toast('Đã hủy kéo về để giữ bản mới hơn trên máy.', 'info');
+            return false;
+          }
         }
       }
 
-      applyBackendPullSnapshot(cfg.url, cfg.pin, remote);
+      applyBackendPullSnapshot(cfg.url, cfg.pin, remote, pullMode);
       return true;
     } catch (err) {
       const normalized = normalizeBackendCatchError(err);
@@ -857,7 +1186,7 @@
       return false;
     } finally {
       backendSyncInFlight = false;
-      setBackendSyncButtonsDisabled(false);
+      stopLoading();
     }
   };
 
@@ -869,8 +1198,9 @@
       return false;
     }
 
+    const pullMode = App.getSelectedPullMode();
     backendSyncInFlight = true;
-    setBackendSyncButtonsDisabled(true);
+    const stopLoading = beginButtonLoading('btnSyncBackend', 'Đang đồng bộ...', BACKEND_SYNC_BTN_IDS);
     try {
       App.showStatusMsg('syncStatusMsg', 'Đang so sánh thời gian cập nhật với Cloud...', 'info');
       const remote = await fetchBackendSnapshot(cfg.url, cfg.pin);
@@ -899,10 +1229,19 @@
       }
 
       const bothChanged = !Number.isNaN(baseSyncTime) && !Number.isNaN(localTime) && localTime > baseSyncTime && remoteTime > baseSyncTime;
-      const shouldPull = Number.isNaN(localTime) || localTime <= 0 || remoteTime > localTime;
+      const isFreshLocal = Number.isNaN(localTime) || localTime <= 0;
+      const shouldPull = isFreshLocal || remoteTime > localTime;
+
+      if (bothChanged && pullMode === 'merge') {
+        applyBackendPullSnapshot(cfg.url, cfg.pin, remote, 'merge');
+        await performBackendPush(cfg.url, cfg.pin, true);
+        App.showStatusMsg('syncStatusMsg', 'Đã gộp thông minh 2 chiều và cập nhật lên Cloud Run!', 'ok');
+        App.toast('Đồng bộ gộp thông minh 2 chiều thành công!', 'success');
+        return true;
+      }
 
       if (shouldPull) {
-        if (bothChanged) {
+        if (bothChanged && pullMode === 'overwrite') {
           const ok = confirm(
             `Cả hai thiết bị đều có thay đổi mới kể từ lần đồng bộ trước.\nCloud: ${formatSyncTimestamp(remote.updatedAt)} (mới hơn)\nMáy này: ${formatSyncTimestamp(App.appData?.updatedAt)}\n\nBấm OK để kéo bản trên Cloud về, hoặc Hủy để chọn thủ công.`
           );
@@ -911,11 +1250,15 @@
             return false;
           }
         }
-        applyBackendPullSnapshot(cfg.url, cfg.pin, remote);
+        const effectiveMode = isFreshLocal ? 'overwrite' : pullMode;
+        const { hadLocalPriority } = applyBackendPullSnapshot(cfg.url, cfg.pin, remote, effectiveMode);
+        if (effectiveMode === 'merge' && hadLocalPriority) {
+          await performBackendPush(cfg.url, cfg.pin, true);
+        }
         return true;
       }
 
-      if (bothChanged) {
+      if (bothChanged && pullMode === 'overwrite') {
         const ok = confirm(
           `Cả hai thiết bị đều có thay đổi mới kể từ lần đồng bộ trước.\nMáy này: ${formatSyncTimestamp(App.appData?.updatedAt)} (mới hơn)\nCloud: ${formatSyncTimestamp(remote.updatedAt)}\n\nBấm OK để đẩy bản trên máy lên Cloud, hoặc Hủy để chọn thủ công.`
         );
@@ -934,7 +1277,7 @@
       return false;
     } finally {
       backendSyncInFlight = false;
-      setBackendSyncButtonsDisabled(false);
+      stopLoading();
     }
   };
 
@@ -946,6 +1289,7 @@
       App.showStatusMsg('syncStatusMsg', 'Vui lòng nhập GitHub Personal Access Token trước.', 'err');
       return;
     }
+    const stopLoading = beginButtonLoading('btnCreateGist', 'Đang tạo...', GIST_SYNC_BTN_IDS);
     App.showStatusMsg('syncStatusMsg', 'Đang tạo Gist mới...', 'info');
     try {
       const res = await fetch('https://api.github.com/gists', {
@@ -973,14 +1317,17 @@
       $('inputGistId').value = data.id;
       App.settings.githubToken = token;
       App.settings.gistId = data.id;
-      App.settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+      App.settings.lastSyncAt = formatLastSyncTime(new Date());
       App.settings.lastSyncedRemoteAt = App.appData.updatedAt;
       App.saveSettings();
-      $('lastSyncInfo').textContent = `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`;
+      updateLastSyncDisplay();
       App.showStatusMsg('syncStatusMsg', `Đã tạo Gist thành công! ID: ${data.id}`, 'ok');
       App.toast('Đã tạo GitHub Gist mới và đẩy dữ liệu lên!', 'success');
     } catch (err) {
       App.showStatusMsg('syncStatusMsg', `Lỗi tạo Gist: ${err.message}`, 'err');
+      App.toast(`Lỗi tạo Gist: ${err.message}`, 'error');
+    } finally {
+      stopLoading();
     }
   };
 
@@ -992,6 +1339,7 @@
       if (!silent) App.showStatusMsg('syncStatusMsg', 'Cần nhập đủ GitHub Token và Gist ID.', 'err');
       return;
     }
+    const stopLoading = silent ? () => {} : beginButtonLoading('btnPushGist', 'Đang đẩy...', GIST_SYNC_BTN_IDS);
     if (!silent) App.showStatusMsg('syncStatusMsg', 'Đang kiểm tra phiên bản trên Gist...', 'info');
     try {
       const checkRes = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
@@ -1050,10 +1398,10 @@
       }
       App.settings.githubToken = token;
       App.settings.gistId = gistId;
-      App.settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+      App.settings.lastSyncAt = formatLastSyncTime(new Date());
       App.settings.lastSyncedRemoteAt = App.appData.updatedAt;
       App.saveSettings();
-      $('lastSyncInfo').textContent = `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`;
+      updateLastSyncDisplay();
       if (!silent) {
         App.showStatusMsg('syncStatusMsg', 'Đẩy dữ liệu (Push) lên Gist thành công!', 'ok');
         App.toast('Đã đẩy dữ liệu lên GitHub Gist.', 'success');
@@ -1061,9 +1409,12 @@
     } catch (err) {
       if (!silent) {
         App.showStatusMsg('syncStatusMsg', `Lỗi Push: ${err.message}`, 'err');
+        App.toast(`Lỗi đẩy lên Gist: ${err.message}`, 'error');
       } else {
         App.toast(`Tự động đồng bộ thất bại: ${err.message}`, 'error');
       }
+    } finally {
+      stopLoading();
     }
   };
 
@@ -1075,6 +1426,7 @@
       App.showStatusMsg('syncStatusMsg', 'Cần nhập đủ GitHub Token và Gist ID.', 'err');
       return;
     }
+    const stopLoading = beginButtonLoading('btnPullGist', 'Đang kéo...', GIST_SYNC_BTN_IDS);
     App.showStatusMsg('syncStatusMsg', 'Đang kéo dữ liệu từ Gist về...', 'info');
     try {
       const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
@@ -1096,14 +1448,17 @@
       App.applyImportedData(imported);
       App.settings.githubToken = token;
       App.settings.gistId = gistId;
-      App.settings.lastSyncAt = new Date().toLocaleString('vi-VN');
+      App.settings.lastSyncAt = formatLastSyncTime(new Date());
       App.settings.lastSyncedRemoteAt = App.appData.updatedAt;
       App.saveSettings();
-      $('lastSyncInfo').textContent = `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`;
+      updateLastSyncDisplay();
       App.showStatusMsg('syncStatusMsg', 'Kéo dữ liệu (Pull) từ Gist thành công!', 'ok');
       App.toast('Đã cập nhật dữ liệu từ GitHub Gist!', 'success');
     } catch (err) {
       App.showStatusMsg('syncStatusMsg', `Lỗi Pull: ${err.message}`, 'err');
+      App.toast(`Lỗi kéo từ Gist: ${err.message}`, 'error');
+    } finally {
+      stopLoading();
     }
   };
 
@@ -1186,39 +1541,69 @@
     App.renderAll();
   };
 
+  function resetPinVisibility() {
+    const pinInput = App.$('inputBackendPin');
+    const toggleBtn = App.$('btnToggleBackendPin');
+    if (pinInput) pinInput.type = 'password';
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-pressed', 'false');
+      toggleBtn.setAttribute('aria-label', 'Hiện mã PIN');
+      const eyeOpen = toggleBtn.querySelector('.eye-open');
+      const eyeClosed = toggleBtn.querySelector('.eye-closed');
+      if (eyeOpen) eyeOpen.classList.remove('hidden');
+      if (eyeClosed) eyeClosed.classList.add('hidden');
+    }
+  }
+
   App.openSyncModal = () => {
     const $ = App.$;
     if ($('inputBackendUrl')) $('inputBackendUrl').value = App.settings.backendUrl || '';
     if ($('inputBackendPin')) $('inputBackendPin').value = App.settings.backendPin || '';
-    $('inputGithubToken').value = App.settings.githubToken || '';
-    $('inputGistId').value = App.settings.gistId || '';
-    $('toggleAutoSync').checked = Boolean(App.settings.autoSync);
-    $('syncStatusMsg').classList.add('hidden');
-    $('lastSyncInfo').textContent = App.settings.lastSyncAt
-      ? `Đồng bộ lần cuối: ${App.settings.lastSyncAt}`
-      : 'Chưa đồng bộ lần nào.';
+    resetPinVisibility();
 
-    const gistDetails = $('gistSyncDetails');
-    if (gistDetails) {
-      gistDetails.open = Boolean(!App.hasBackendConfig() && App.settings.githubToken && App.settings.gistId);
-    }
+    const savedPullMode = App.settings.pullMergeMode === 'overwrite' ? 'overwrite' : 'merge';
+    document.querySelectorAll('input[name="syncPullMode"]').forEach((radio) => {
+      radio.checked = radio.value === savedPullMode;
+    });
+
+    if ($('inputGithubToken')) $('inputGithubToken').value = App.settings.githubToken || '';
+    if ($('inputGistId')) $('inputGistId').value = App.settings.gistId || '';
+    if ($('toggleAutoSync')) $('toggleAutoSync').checked = Boolean(App.settings.autoSync);
+    if ($('syncStatusMsg')) $('syncStatusMsg').classList.add('hidden');
+
+    updateLastSyncDisplay();
+    App.updateBackendConnectionCard();
+
+    const defaultTab = (!App.hasBackendConfig() && App.settings.githubToken && App.settings.gistId) ? 'gist' : 'cloudrun';
+    App.switchSyncTab(defaultTab);
     App.openModal('modalSync');
   };
 
   // ==================== STORAGE & SYNC EVENTS ====================
   App.bindStorageEvents = () => {
     const $ = App.$;
+    const on = (id, ev, fn) => {
+      const el = $(id);
+      if (el) el.addEventListener(ev, fn);
+    };
 
     // Data dropdown
-    $('btnDataMenu').addEventListener('click', (e) => {
+    on('btnDataMenu', 'click', (e) => {
       e.stopPropagation();
-      $('dataDropdown').classList.toggle('open');
+      const dd = $('dataDropdown');
+      if (dd) dd.classList.toggle('open');
     });
-    document.addEventListener('click', () => $('dataDropdown').classList.remove('open'));
-    $('btnExportJson').addEventListener('click', App.exportJson);
-    $('btnExportTxt').addEventListener('click', App.exportTxt);
-    $('btnImportJsonTrigger').addEventListener('click', () => $('inputImportJson').click());
-    $('inputImportJson').addEventListener('change', (e) => {
+    document.addEventListener('click', () => {
+      const dd = $('dataDropdown');
+      if (dd) dd.classList.remove('open');
+    });
+    on('btnExportJson', 'click', App.exportJson);
+    on('btnExportTxt', 'click', App.exportTxt);
+    on('btnImportJsonTrigger', 'click', () => {
+      const inp = $('inputImportJson');
+      if (inp) inp.click();
+    });
+    on('inputImportJson', 'change', (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
@@ -1235,9 +1620,29 @@
       e.target.value = '';
     });
 
+    // Sync Modal Tabs (Cloud Run vs GitHub Gist)
+    document.querySelectorAll('#syncModeTabs [data-sync-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => App.switchSyncTab(btn.dataset.syncTab));
+    });
+
+    // Toggle Backend PIN visibility
+    on('btnToggleBackendPin', 'click', () => {
+      const pinInput = $('inputBackendPin');
+      const toggleBtn = $('btnToggleBackendPin');
+      if (!pinInput || !toggleBtn) return;
+      const show = pinInput.type === 'password';
+      pinInput.type = show ? 'text' : 'password';
+      toggleBtn.setAttribute('aria-pressed', String(show));
+      toggleBtn.setAttribute('aria-label', show ? 'Ẩn mã PIN' : 'Hiện mã PIN');
+      const eyeOpen = toggleBtn.querySelector('.eye-open');
+      const eyeClosed = toggleBtn.querySelector('.eye-closed');
+      if (eyeOpen) eyeOpen.classList.toggle('hidden', show);
+      if (eyeClosed) eyeClosed.classList.toggle('hidden', !show);
+    });
+
     // Sync Modal (Cloud Run + GitHub Gist)
-    $('btnOpenSyncModal').addEventListener('click', App.openSyncModal);
-    $('btnSaveSyncConfig').addEventListener('click', () => {
+    on('btnOpenSyncModal', 'click', App.openSyncModal);
+    on('btnSaveSyncConfig', 'click', () => {
       const backendUrl = App.normalizeBackendUrl($('inputBackendUrl')?.value);
       const backendPin = String($('inputBackendPin')?.value || '').trim();
       if (backendUrl && !App.isValidHttpUrl(backendUrl)) {
@@ -1256,17 +1661,18 @@
       }
       App.settings.backendUrl = backendUrl;
       App.settings.backendPin = backendPin;
-      App.settings.githubToken = $('inputGithubToken').value.trim();
-      App.settings.gistId = $('inputGistId').value.trim();
-      App.settings.autoSync = $('toggleAutoSync').checked;
+      App.settings.pullMergeMode = App.getSelectedPullMode();
+      App.settings.githubToken = String($('inputGithubToken')?.value || '').trim();
+      App.settings.gistId = String($('inputGistId')?.value || '').trim();
+      App.settings.autoSync = Boolean($('toggleAutoSync')?.checked);
       App.saveSettings();
       App.closeModal('modalSync');
     });
-    if ($('btnSyncBackend')) $('btnSyncBackend').addEventListener('click', App.syncWithBackend);
-    if ($('btnPushBackend')) $('btnPushBackend').addEventListener('click', () => App.pushToBackend(false));
-    if ($('btnPullBackend')) $('btnPullBackend').addEventListener('click', App.pullFromBackend);
-    $('btnCreateGist').addEventListener('click', App.createNewGist);
-    $('btnPushGist').addEventListener('click', () => App.pushToGist(false));
-    $('btnPullGist').addEventListener('click', App.pullFromGist);
+    on('btnSyncBackend', 'click', () => App.syncWithBackend());
+    on('btnPushBackend', 'click', () => App.pushToBackend(false));
+    on('btnPullBackend', 'click', () => App.pullFromBackend());
+    on('btnCreateGist', 'click', () => App.createNewGist());
+    on('btnPushGist', 'click', () => App.pushToGist(false));
+    on('btnPullGist', 'click', () => App.pullFromGist());
   };
 })();

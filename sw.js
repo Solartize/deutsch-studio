@@ -5,22 +5,22 @@
  * - OpenRouter API & GitHub Gist API: Network-First
  */
 
-const CACHE_NAME = 'deutsch-studio-static-v6';
+const CACHE_NAME = 'deutsch-studio-static-v7';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './data.js',
+  './style.css?v=7',
+  './data.js?v=7',
   './manifest.json',
   './icon.svg',
-  './js/storage.js',
-  './js/ai.js',
-  './js/vocab.js',
-  './js/review.js',
-  './js/tables.js',
-  './js/grammar.js',
-  './js/practice_ai.js',
-  './js/main.js'
+  './js/storage.js?v=7',
+  './js/ai.js?v=7',
+  './js/vocab.js?v=7',
+  './js/review.js?v=7',
+  './js/tables.js?v=7',
+  './js/grammar.js?v=7',
+  './js/practice_ai.js?v=7',
+  './js/main.js?v=7'
 ];
 
 self.addEventListener('install', (event) => {
@@ -59,8 +59,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin HTML navigations: Network-First with cache fallback so updates appear immediately
-  if (url.origin === self.location.origin && (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html'))) {
+  // Same-origin HTML, CSS, JS: Network-First with cache fallback so updates always stay in sync
+  if (
+    url.origin === self.location.origin &&
+    (req.mode === 'navigate' ||
+      url.pathname === '/' ||
+      url.pathname.endsWith('.html') ||
+      url.pathname.endsWith('.css') ||
+      url.pathname.endsWith('.js'))
+  ) {
     event.respondWith(
       fetch(req)
         .then((networkResponse) => {

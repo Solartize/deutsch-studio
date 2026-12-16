@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <!-- TOP HEADER -->
@@ -999,44 +999,89 @@
 
   <!-- 2. SYNC MODAL (CLOUD RUN BACKEND + GITHUB GIST) -->
   <div class="modal-backdrop hidden" id="modalSync">
-    <div class="modal">
+    <div class="modal modal-sync">
       <div class="modal-header">
         <h3>☁️ Đồng bộ dữ liệu</h3>
-        <button type="button" class="modal-close" data-close-modal="modalSync">&times;</button>
+        <button type="button" class="modal-close" data-close-modal="modalSync" aria-label="Đóng">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="muted">Đồng bộ toàn bộ từ vựng, tiến độ học, bảng động từ và ngữ pháp giữa laptop và điện thoại (app: <code>deutsch</code>). Thông tin được lưu cục bộ trong <code>localStorage</code>.</p>
+        <!-- 2-Tab Switcher -->
+        <div class="segmented sync-mode-tabs" id="syncModeTabs" role="tablist">
+          <button type="button" class="seg-btn active" data-sync-tab="cloudrun" role="tab" aria-selected="true">☁️ Cloud Run (Cá nhân)</button>
+          <button type="button" class="seg-btn" data-sync-tab="gist" role="tab" aria-selected="false">🐙 GitHub Gist</button>
+        </div>
 
-        <div class="sync-section">
-          <div class="sync-section-header">
-            <div class="sync-section-title">⚡ Backend cá nhân (Google Cloud Run)</div>
-            <p class="muted small">Khi đã nhập đủ URL &amp; Mã PIN, ứng dụng sẽ đồng bộ qua Cloud Run và ưu tiên gọi Gemini AI qua proxy.</p>
+        <!-- TAB 1: CLOUD RUN (PERSONAL BACKEND) -->
+        <div id="syncPaneCloudRun" class="sync-pane">
+          <div id="backendConnectionCard" class="sync-connected-card hidden">
+            <div class="sync-connected-top">
+              <span class="sync-connected-dot" aria-hidden="true"></span>
+              <span class="sync-connected-title">Đã kết nối Cloud Run Backend</span>
+              <span class="sync-app-badge">App ID: deutsch</span>
+            </div>
+            <div class="sync-connected-meta">
+              <span id="backendConnectedHost" class="sync-connected-host"></span>
+              <span class="sync-connected-sub">Ưu tiên gọi Gemini AI qua proxy</span>
+            </div>
           </div>
-          <div class="form-group">
-            <label for="inputBackendUrl">URL Backend (Cloud Run)</label>
-            <input type="url" id="inputBackendUrl" placeholder="https://your-service-xxxxx.a.run.app" autocomplete="off" spellcheck="false" />
-          </div>
-          <div class="form-group">
-            <label for="inputBackendPin">Mã PIN cá nhân</label>
-            <input type="password" id="inputBackendPin" placeholder="Nhập mã PIN cá nhân..." autocomplete="off" />
-          </div>
-          <div class="sync-action-row">
-            <button type="button" class="btn btn-primary btn-sm" id="btnSyncBackend">🔄 Đồng bộ ngay</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnPushBackend">⬆️ Đẩy lên</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnPullBackend">⬇️ Kéo về</button>
+
+          <div class="sync-section">
+            <div class="form-group">
+              <label for="inputBackendUrl">URL Backend (Cloud Run)</label>
+              <input type="url" id="inputBackendUrl" placeholder="https://your-service-xxxxx.a.run.app" autocomplete="off" spellcheck="false" />
+            </div>
+
+            <div class="form-group">
+              <label for="inputBackendPin">Mã PIN cá nhân</label>
+              <div class="input-password-wrap">
+                <input type="password" id="inputBackendPin" placeholder="Nhập mã PIN cá nhân..." autocomplete="off" />
+                <button type="button" class="btn-eye-toggle" id="btnToggleBackendPin" title="Hiện / ẩn mã PIN" aria-label="Hiện mã PIN" aria-pressed="false">
+                  <svg class="eye-icon eye-open" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  <svg class="eye-icon eye-closed hidden" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/>
+                    <path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.35"/>
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
+                    <line x1="1" y1="1" x2="23" y2="23"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Chế độ khi kéo dữ liệu về (Pull)</label>
+              <div class="sync-pull-mode-group" id="syncPullModeGroup">
+                <label class="sync-radio-card">
+                  <input type="radio" name="syncPullMode" value="merge" checked />
+                  <span class="sync-radio-content">
+                    <strong>Gộp thông minh</strong>
+                    <span class="muted small">Giữ tiến độ SRS cao hơn &amp; ghép đủ từ mới từ 2 máy</span>
+                  </span>
+                </label>
+                <label class="sync-radio-card">
+                  <input type="radio" name="syncPullMode" value="overwrite" />
+                  <span class="sync-radio-content">
+                    <strong>Ghi đè toàn bộ từ Cloud</strong>
+                    <span class="muted small">Thay thế toàn bộ dữ liệu trên máy bằng bản trên Cloud</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="sync-action-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btnSyncBackend">🔄 Đồng bộ ngay</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnPushBackend">⬆️ Đẩy lên</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnPullBackend">⬇️ Kéo về</button>
+            </div>
           </div>
         </div>
 
-        <label class="switch-label sync-toggle">
-          <input type="checkbox" id="toggleAutoSync" />
-          <span>Tự động đẩy lên (Push) khi thêm / sửa dữ liệu</span>
-        </label>
-        <div id="syncStatusMsg" class="status-msg hidden"></div>
-        <p class="muted small" id="lastSyncInfo">Chưa đồng bộ lần nào.</p>
-
-        <details id="gistSyncDetails" class="sync-legacy-details">
-          <summary>🐙 Đồng bộ qua GitHub Gist (tùy chọn cũ)</summary>
-          <div class="sync-legacy-body">
+        <!-- TAB 2: GITHUB GIST -->
+        <div id="syncPaneGist" class="sync-pane hidden">
+          <div class="sync-section">
+            <p class="muted small">Đồng bộ từ vựng, tiến độ học, bảng động từ và ngữ pháp qua GitHub Gist bí mật.</p>
             <div class="form-group">
               <label for="inputGithubToken">GitHub Personal Access Token (quyền <code>gist</code>)</label>
               <input type="password" id="inputGithubToken" placeholder="ghp_... hoặc github_pat_..." autocomplete="off" />
@@ -1053,7 +1098,14 @@
               <button type="button" class="btn btn-primary btn-sm" id="btnPushGist">⬆️ Đẩy lên (Push)</button>
             </div>
           </div>
-        </details>
+        </div>
+
+        <label class="switch-label sync-toggle">
+          <input type="checkbox" id="toggleAutoSync" />
+          <span>Tự động đẩy lên khi thêm/sửa dữ liệu</span>
+        </label>
+        <div id="syncStatusMsg" class="status-msg hidden"></div>
+        <p class="muted small" id="lastSyncInfo">Đồng bộ lần cuối: Chưa đồng bộ</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" data-close-modal="modalSync">Đóng</button>
@@ -1215,14 +1267,14 @@
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="data.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/ai.js"></script>
-  <script src="js/vocab.js"></script>
-  <script src="js/review.js"></script>
-  <script src="js/tables.js"></script>
-  <script src="js/grammar.js"></script>
-  <script src="js/practice_ai.js"></script>
-  <script src="js/main.js"></script>
+  <script src="data.js?v=7"></script>
+  <script src="js/storage.js?v=7"></script>
+  <script src="js/ai.js?v=7"></script>
+  <script src="js/vocab.js?v=7"></script>
+  <script src="js/review.js?v=7"></script>
+  <script src="js/tables.js?v=7"></script>
+  <script src="js/grammar.js?v=7"></script>
+  <script src="js/practice_ai.js?v=7"></script>
+  <script src="js/main.js?v=7"></script>
 </body>
 </html>
