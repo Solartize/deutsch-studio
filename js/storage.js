@@ -1005,6 +1005,25 @@
     };
   }
 
+  App.buildBackendSyncPayload = (updatedAtOverride) => {
+    const src = App.appData && typeof App.appData === 'object' ? App.appData : {};
+    const isPlainObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+    const resolvedUpdatedAt = updatedAtOverride || src.updatedAt || new Date().toISOString();
+
+    return {
+      ...src,
+      version: Number(src.version) || 2,
+      updatedAt: resolvedUpdatedAt,
+      topics: Array.isArray(src.topics) ? src.topics : [...window.DEUTSCH_DATA.DEFAULT_TOPICS],
+      vocab: Array.isArray(src.vocab) ? src.vocab : [],
+      grammar: Array.isArray(src.grammar) ? src.grammar : [],
+      customVerbSets: Array.isArray(src.customVerbSets) ? src.customVerbSets : [],
+      tableScores: isPlainObj(src.tableScores) ? src.tableScores : {},
+      stats: isPlainObj(src.stats) ? App.normalizeStats(src.stats) : App.createDefaultStats(),
+      aiErrorLogs: Array.isArray(src.aiErrorLogs) ? src.aiErrorLogs : []
+    };
+  };
+
   async function performBackendPush(url, pin, silent) {
     const rawLocalTime = Date.parse(App.appData?.updatedAt || '');
     const pushUpdatedAt = (!Number.isNaN(rawLocalTime) && rawLocalTime > 0)
@@ -1015,6 +1034,8 @@
       App.appData.updatedAt = pushUpdatedAt;
       localStorage.setItem(App.STORAGE_KEY, JSON.stringify(App.appData));
     }
+
+    const syncPayload = App.buildBackendSyncPayload(pushUpdatedAt);
 
     if (!silent) App.showStatusMsg('syncStatusMsg', 'Đang đẩy dữ liệu lên Cloud Run...', 'info');
     let res;
@@ -1027,10 +1048,7 @@
             'Content-Type': 'application/json',
             'x-app-pin': pin
           },
-          body: JSON.stringify({
-            data: App.appData,
-            updatedAt: pushUpdatedAt
-          })
+          body: JSON.stringify(syncPayload)
         },
         App.SYNC_TIMEOUT_MS
       );
