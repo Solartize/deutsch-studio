@@ -47,6 +47,7 @@
   App.switchTab = (tabName, skipRender = false) => {
     App.ui.activeTab = tabName;
     if (App.stopSpeedTimer) App.stopSpeedTimer();
+    if (App.stopPronunciationRecording) App.stopPronunciationRecording();
 
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       const isActive = btn.dataset.tab === tabName;

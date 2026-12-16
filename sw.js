@@ -5,7 +5,7 @@
  * - OpenRouter API & GitHub Gist API: Network-First
  */
 
-const CACHE_NAME = 'deutsch-studio-static-v4';
+const CACHE_NAME = 'deutsch-studio-static-v5';
 const STATIC_ASSETS = [
   './',
   './index.html',

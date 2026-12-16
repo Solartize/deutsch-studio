@@ -149,6 +149,7 @@
     updateCustomReviewBanner();
     App.renderReviewVocabStats();
     App.stopSpeedTimer();
+    if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     if (activeReviewMode === 'flashcard') initFlashcardMode();
     else if (activeReviewMode === 'quiz') initQuizMode();
     else if (activeReviewMode === 'speed') renderSpeedStartScreen();
@@ -165,6 +166,7 @@
 
   function renderFlashcard() {
     const $ = App.$;
+    if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const container = $('flashcardContainer');
     if (!flashcardQueue.length) {
       container.innerHTML = `<div class="empty-state">🎉 Không còn từ nào cần ôn trong phạm vi này! Hãy đổi bộ lọc sang <strong>Tất cả từ vựng</strong> để luyện thêm.</div>`;
@@ -217,6 +219,11 @@
             </div>
           </div>
         </div>
+        <div class="pronounce-bar">
+          <button type="button" class="btn btn-mic btn-sm" id="btnFcPronounce" title="Thu âm trực tiếp và để Gemini AI chấm phát âm">🎤 Luyện phát âm</button>
+          <span class="muted small">Đọc to từ tiếng Đức để AI chấm khẩu hình &amp; trọng âm</span>
+        </div>
+        <div id="fcPronounceResult" class="pronounce-result-wrap hidden"></div>
         <div class="fc-actions">
           <button type="button" class="fc-rate-btn fc-rate-again" data-rate="again">1. Quên / Sai<span class="fc-sub">Ôn lại ngay</span></button>
           <button type="button" class="fc-rate-btn fc-rate-hard" data-rate="hard">2. Khó nhớ<span class="fc-sub">Lùi 1 chặng</span></button>
@@ -233,6 +240,9 @@
     });
     $('fcSpeakFront').addEventListener('click', () => App.speakGerman(speakPhrase));
     $('fcSpeakBack').addEventListener('click', () => App.speakGerman(speakPhrase));
+    $('btnFcPronounce').addEventListener('click', () => {
+      App.handlePronounceToggle($('btnFcPronounce'), speakPhrase, $('fcPronounceResult'), 'word');
+    });
     container.querySelectorAll('.fc-rate-btn').forEach((btn) => {
       btn.addEventListener('click', () => rateFlashcard(v.id, btn.dataset.rate));
     });
@@ -271,6 +281,7 @@
 
   function renderNextQuizQuestion() {
     const $ = App.$;
+    if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const container = $('quizContainer');
     const pool = App.getReviewPool();
     if (App.appData.vocab.length < 4) {
@@ -294,7 +305,12 @@
       <div class="quiz-card">
         <span class="meta-tag">${isDeVi ? 'Chọn nghĩa tiếng Việt đúng' : 'Chọn từ tiếng Đức tương ứng'}</span>
         <div class="quiz-prompt">${App.escapeHtml(promptText)}</div>
-        ${isDeVi ? `<button type="button" class="btn btn-ghost btn-xs" id="quizSpeakBtn">🔊 Nghe phát âm</button>` : ''}
+        ${isDeVi ? `
+          <div class="pronounce-inline-row">
+            <button type="button" class="btn btn-ghost btn-xs" id="quizSpeakBtn">🔊 Nghe phát âm</button>
+            <button type="button" class="btn btn-mic btn-xs" id="btnQuizPronounce">🎤 Luyện phát âm</button>
+          </div>
+        ` : ''}
         <div class="quiz-options">
           ${options.map((opt, idx) => `
             <button type="button" class="quiz-opt" data-opt-id="${opt.id}" data-opt-idx="${idx}">
@@ -303,13 +319,24 @@
           `).join('')}
         </div>
         <div id="quizNextArea" class="hidden" style="margin-top: 16px;">
-          <button type="button" class="btn btn-primary" id="btnQuizNext">Câu tiếp theo → <span class="small" style="opacity:0.8;">(Enter / Space)</span></button>
+          <div class="pronounce-inline-row" style="justify-content: center;">
+            ${!isDeVi ? `<button type="button" class="btn btn-mic btn-sm" id="btnQuizPronounceAfter">🎤 Luyện phát âm</button>` : ''}
+            <button type="button" class="btn btn-primary" id="btnQuizNext">Câu tiếp theo → <span class="small" style="opacity:0.8;">(Enter / Space)</span></button>
+          </div>
         </div>
+        <div id="quizPronounceResult" class="pronounce-result-wrap hidden"></div>
       </div>
     `;
 
     if (isDeVi) {
       $('quizSpeakBtn').addEventListener('click', () => App.speakGerman(fullGerman(target)));
+      $('btnQuizPronounce').addEventListener('click', () => {
+        App.handlePronounceToggle($('btnQuizPronounce'), fullGerman(target), $('quizPronounceResult'), 'word');
+      });
+    } else {
+      $('btnQuizPronounceAfter').addEventListener('click', () => {
+        App.handlePronounceToggle($('btnQuizPronounceAfter'), fullGerman(target), $('quizPronounceResult'), 'word');
+      });
     }
 
     container.querySelectorAll('.quiz-opt').forEach((btn) => {
@@ -587,6 +614,7 @@
 
   function renderWrittenQuestion() {
     const $ = App.$;
+    if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const container = $('writtenContainer');
     updateWrittenProgress();
 
@@ -620,7 +648,12 @@
           <span class="meta-tag ${App.getTopicColorClass(item.topic)}">${App.escapeHtml(item.topic)}</span>
         </div>
         <div class="written-prompt">${App.escapeHtml(promptText)}</div>
-        ${!isViDe ? `<button type="button" class="btn btn-ghost btn-xs" id="writtenSpeakPrompt">🔊 Nghe phát âm (de-DE)</button>` : ''}
+        ${!isViDe ? `
+          <div class="pronounce-inline-row">
+            <button type="button" class="btn btn-ghost btn-xs" id="writtenSpeakPrompt">🔊 Nghe phát âm (de-DE)</button>
+            <button type="button" class="btn btn-mic btn-xs" id="btnWrittenPronouncePrompt">🎤 Luyện phát âm</button>
+          </div>
+        ` : ''}
 
         <div class="written-input-wrap">
           <input type="text" id="writtenInput" class="written-input" placeholder="${App.escapeHtml(placeholder)}" autocomplete="off" spellcheck="false" />
@@ -644,6 +677,7 @@
           <button type="button" class="btn btn-primary" id="btnWrittenCheck">✅ Kiểm tra (Enter)</button>
         </div>
         <div id="writtenFeedback" class="written-feedback hidden"></div>
+        <div id="writtenPronounceResult" class="pronounce-result-wrap hidden"></div>
       </div>
     `;
 
@@ -652,6 +686,9 @@
 
     if (!isViDe) {
       $('writtenSpeakPrompt').addEventListener('click', () => App.speakGerman(fullDe));
+      $('btnWrittenPronouncePrompt').addEventListener('click', () => {
+        App.handlePronounceToggle($('btnWrittenPronouncePrompt'), fullDe, $('writtenPronounceResult'), 'word');
+      });
     } else {
       $('toggleWrittenAutoUmlaut').addEventListener('change', (e) => {
         writtenAutoUmlaut = e.target.checked;
@@ -741,8 +778,15 @@
     const actions = $('writtenActions');
     actions.innerHTML = `
       ${!isCorrect ? `<button type="button" class="btn btn-override-correct" id="btnWrittenOverride">✅ Tôi làm đúng</button>` : ''}
+      ${isViDe ? `<button type="button" class="btn btn-mic btn-sm" id="btnWrittenPronounceAfter">🎤 Luyện phát âm</button>` : ''}
       <button type="button" class="btn btn-primary" id="btnWrittenNext">Câu tiếp theo → (Enter)</button>
     `;
+
+    if (isViDe) {
+      $('btnWrittenPronounceAfter').addEventListener('click', () => {
+        App.handlePronounceToggle($('btnWrittenPronounceAfter'), fullDe, $('writtenPronounceResult'), 'word');
+      });
+    }
 
     if (!isCorrect) {
       $('btnWrittenOverride').addEventListener('click', () => {
@@ -796,6 +840,7 @@
 
   function renderDictationQuestion() {
     const $ = App.$;
+    if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const container = $('dictationContainer');
     updateDictationProgress();
 
@@ -854,6 +899,7 @@
           <button type="button" class="btn btn-primary" id="btnDictCheck">✅ Kiểm tra (Enter)</button>
         </div>
         <div id="dictationFeedback" class="written-feedback hidden"></div>
+        <div id="dictationPronounceResult" class="pronounce-result-wrap hidden"></div>
       </div>
     `;
 
@@ -970,8 +1016,14 @@
     const actions = $('dictationActions');
     actions.innerHTML = `
       ${!isCorrect ? `<button type="button" class="btn btn-override-correct" id="btnDictOverride">✅ Tôi làm đúng</button>` : ''}
+      <button type="button" class="btn btn-mic btn-sm" id="btnDictPronounce">🎤 Luyện phát âm</button>
       <button type="button" class="btn btn-primary" id="btnDictNext">Câu tiếp theo → (Enter)</button>
     `;
+
+    const fullDe = getFullGermanPhrase(item);
+    $('btnDictPronounce').addEventListener('click', () => {
+      App.handlePronounceToggle($('btnDictPronounce'), fullDe, $('dictationPronounceResult'), 'word');
+    });
 
     if (!isCorrect) {
       $('btnDictOverride').addEventListener('click', () => {

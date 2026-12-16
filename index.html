@@ -738,6 +738,11 @@
               </div>
             </div>
             <div id="rgFormulaFeedback" class="feedback-box hidden"></div>
+
+            <div id="rgExamplesSection" class="rg-examples-section hidden">
+              <div class="rg-examples-title">🗣️ Câu ví dụ mẫu — Nghe &amp; Luyện phát âm</div>
+              <div id="rgExamplesList" class="rg-examples-list"></div>
+            </div>
           </div>
 
           <!-- Part 2: Vietnamese -> German Translation (5 sentences) -->
@@ -923,7 +928,7 @@
         <div class="model-chain-box">
           <div class="model-chain-title">⚡ Phân luồng Model &amp; Tự động dự phòng (Fallback 2 chiều):</div>
           <ol class="model-chain-list">
-            <li><strong>Tốc độ nhanh:</strong> <code>gemini-3.5-flash-lite</code> (điền nhanh, trích xuất đoạn văn, tạo câu hỏi)</li>
+            <li><strong>Tốc độ nhanh &amp; Chấm phát âm:</strong> <code>gemini-3.5-flash-lite</code> (điền nhanh, trích xuất đoạn văn, tạo câu hỏi, nghe &amp; chấm phát âm trực tiếp)</li>
             <li><strong>Chấm lỗi &amp; hội thoại:</strong> <code>gemini-3.8-flash</code> (AI chấm &amp; sửa lỗi câu dịch, tạo &amp; phân tích hội thoại Roleplay)</li>
             <li><strong>Fallback OpenRouter:</strong> <code>openrouter/free</code> → <code>mistral-small-3.1-24b:free</code> → <code>llama-3.3-70b:free</code> (nếu ưu tiên OpenRouter mà lỗi 429 hoặc quá 6s sẽ tự chuyển sang Gemini)</li>
           </ol>

@@ -3192,3 +3192,361 @@ input:focus, select:focus, textarea:focus {
     align-items: flex-start;
   }
 }
+
+/* ==================== PRONUNCIATION PRACTICE (AI AUDIO) ==================== */
+.btn-mic {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+
+.btn-mic:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: var(--primary);
+}
+
+.btn-mic.is-recording {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+  box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65);
+  animation: micPulseRed 1.25s infinite;
+}
+
+.btn-mic.is-recording:hover:not(:disabled) {
+  background: #e11d48;
+  border-color: #e11d48;
+}
+
+.btn-mic.is-evaluating {
+  opacity: 0.85;
+  cursor: wait;
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: inline-block;
+  animation: recDotBlink 0.9s infinite ease-in-out;
+}
+
+@keyframes micPulseRed {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(244, 63, 94, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
+  }
+}
+
+@keyframes recDotBlink {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+.pronounce-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border-strong);
+}
+
+.pronounce-inline-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.pronounce-result-wrap {
+  margin-top: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+.pronounce-loading {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pronounce-error-box {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-bg);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pronounce-result-card {
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--primary);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
+[data-theme="light"] .pronounce-result-card {
+  background: #f8fafc;
+}
+
+.pronounce-result-card.score-high {
+  border-left-color: var(--success);
+}
+
+.pronounce-result-card.score-mid {
+  border-left-color: var(--warn);
+}
+
+.pronounce-result-card.score-low {
+  border-left-color: var(--danger);
+}
+
+.pronounce-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pronounce-score-block {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.pronounce-score-badge {
+  min-width: 62px;
+  height: 54px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  font-weight: 800;
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+.pronounce-score-badge.score-high {
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.pronounce-score-badge.score-mid {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.pronounce-score-badge.score-low {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+}
+
+.pronounce-score-num {
+  font-size: 22px;
+}
+
+.pronounce-score-max {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.pronounce-score-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pronounce-tier-label {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.pronounce-target-text {
+  font-size: 13px;
+  color: var(--text-soft);
+  word-break: break-word;
+}
+
+.pronounce-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.pronounce-section {
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.pronounce-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-soft);
+  margin-bottom: 5px;
+}
+
+.pronounce-section-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pronounce-sound-list,
+.pronounce-tips-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pronounce-sound-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.pronounce-sound-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pronounce-sound-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pronounce-ok-pill {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Grammar Review Examples with Pronunciation */
+.rg-examples-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.rg-examples-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-soft);
+  margin-bottom: 8px;
+}
+
+.rg-examples-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rg-example-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.rg-example-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rg-example-text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.rg-example-de {
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.rg-example-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .pronounce-bar {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .rg-example-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .rg-example-text,
+  .pronounce-score-block {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .pronounce-card-top {
+    flex-direction: column;
+  }
+}

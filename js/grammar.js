@@ -200,6 +200,7 @@ Trả về JSON duy nhất:
   // ==================== TAB 5: GRAMMAR REVIEW ====================
   App.renderGrammarReviewTab = (autoTriggerAi = false) => {
     const $ = App.$;
+    if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const sel = $('reviewGrammarSelect');
     if (!App.appData.grammar.length) {
       sel.innerHTML = '';
@@ -224,6 +225,7 @@ Trả về JSON duy nhất:
     $('rgFormulaInput').value = '';
     $('rgFormulaFeedback').classList.add('hidden');
 
+    renderGrammarReviewExamples(g);
     renderTranslationSentences(g);
     App.renderAiErrorNotebook();
 
@@ -282,6 +284,42 @@ Trả về JSON duy nhất:
     chipStates[idx] = { pool, selected: [] };
   }
 
+  function renderGrammarReviewExamples(g) {
+    const $ = App.$;
+    const section = $('rgExamplesSection');
+    const listEl = $('rgExamplesList');
+    if (!section || !listEl) return;
+
+    const examples = Array.isArray(g.examples) ? g.examples.filter((x) => String(x || '').trim()) : [];
+    if (!examples.length) {
+      section.classList.add('hidden');
+      listEl.innerHTML = '';
+      return;
+    }
+
+    section.classList.remove('hidden');
+    listEl.innerHTML = examples.map((ex, idx) => {
+      const parts = String(ex).split(/\s+[—–-]\s+/);
+      const germanPart = (parts[0] || '').trim();
+      const vietPart = parts.slice(1).join(' — ').trim();
+      return `
+        <div class="rg-example-item">
+          <div class="rg-example-row">
+            <div class="rg-example-text">
+              <div class="rg-example-de">${App.escapeHtml(germanPart)}</div>
+              ${vietPart ? `<div class="rg-example-vi muted small">${App.escapeHtml(vietPart)}</div>` : ''}
+            </div>
+            <div class="rg-example-btns">
+              <button type="button" class="btn btn-ghost btn-xs" data-rg-speak="${App.escapeHtml(germanPart)}" title="Nghe phát âm mẫu (de-DE)">🔊 Nghe</button>
+              <button type="button" class="btn btn-mic btn-xs" data-rg-pronounce="${App.escapeHtml(germanPart)}" data-rg-ex-idx="${idx}" title="Thu âm và để Gemini AI chấm phát âm">🎤 Luyện phát âm</button>
+            </div>
+          </div>
+          <div id="rgExPronounce_${idx}" class="pronounce-result-wrap hidden"></div>
+        </div>
+      `;
+    }).join('');
+  }
+
   function renderTranslationSentences(g) {
     const $ = App.$;
     const container = $('translationSentencesList');
@@ -315,6 +353,7 @@ Trả về JSON duy nhất:
             ${translationMode === 'chips' ? `<button type="button" class="btn btn-ghost btn-xs" data-saction="reset-chips" data-sidx="${idx}">🔄 Xếp lại</button>` : ''}
           </div>
           <div id="transFeedback_${idx}" class="ai-grade-box hidden"></div>
+          <div id="transPronounce_${idx}" class="pronounce-result-wrap hidden"></div>
         </div>
       `;
     }).join('');
@@ -484,7 +523,7 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
       fbEl.innerHTML = `
         <h4>${res.isCorrect ? '✅' : '📝'} Điểm AI: ${App.escapeHtml(scoreVal)}/10</h4>
         ${errorsHtml}
-        <p style="margin: 6px 0 4px;"><strong>Câu sửa chuẩn:</strong> <span style="color: var(--success); font-weight: 700;">${App.escapeHtml(correctedSentence)}</span><button type="button" class="btn-speak-inline" data-saction="speak-ai-corrected" data-sidx="${idx}" data-speak-text="${App.escapeHtml(correctedSentence)}" title="Nghe phát âm tiếng Đức">🔊</button></p>
+        <p style="margin: 6px 0 4px;"><strong>Câu sửa chuẩn:</strong> <span style="color: var(--success); font-weight: 700;">${App.escapeHtml(correctedSentence)}</span><button type="button" class="btn-speak-inline" data-saction="speak-ai-corrected" data-sidx="${idx}" data-speak-text="${App.escapeHtml(correctedSentence)}" title="Nghe phát âm tiếng Đức">🔊</button> <button type="button" class="btn btn-mic btn-xs" style="margin-left:4px;" data-saction="pronounce-ai-corrected" data-sidx="${idx}" data-speak-text="${App.escapeHtml(correctedSentence)}" title="Luyện phát âm câu chuẩn này">🎤 Luyện phát âm</button></p>
         ${res.tip ? `<p class="muted small">💡 ${App.escapeHtml(res.tip)}</p>` : ''}
       `;
     } catch (err) {
@@ -752,6 +791,24 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
 
     $('btnAiNew5Sentences').addEventListener('click', aiGenerate5Sentences);
 
+    // Tab 5: Grammar Review Examples speak & pronounce
+    const rgExList = $('rgExamplesList');
+    if (rgExList) {
+      rgExList.addEventListener('click', (e) => {
+        const speakBtn = e.target.closest('[data-rg-speak]');
+        if (speakBtn) {
+          App.speakGerman(speakBtn.dataset.rgSpeak);
+          return;
+        }
+        const pronBtn = e.target.closest('[data-rg-pronounce]');
+        if (pronBtn) {
+          const idx = pronBtn.dataset.rgExIdx;
+          const resEl = $(`rgExPronounce_${idx}`);
+          App.handlePronounceToggle(pronBtn, pronBtn.dataset.rgPronounce, resEl, 'sentence');
+        }
+      });
+    }
+
     $('translationSentencesList').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-saction]');
       if (!btn) return;
@@ -772,19 +829,24 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         const normUser = userAns.toLowerCase().replace(/[?.!,]/g, '').replace(/\s+/g, ' ').trim();
         const normRef = (s.de || '').toLowerCase().replace(/[?.!,]/g, '').replace(/\s+/g, ' ').trim();
         fb.classList.remove('hidden');
+        const pronBtnHtml = s.de ? ` <button type="button" class="btn btn-mic btn-xs" style="margin-left:6px;" data-saction="pronounce-ref" data-sidx="${idx}">🎤 Luyện phát âm</button>` : '';
         if (normRef && normUser === normRef) {
-          fb.innerHTML = `<span style="color: var(--success); font-weight: 700;">✅ Chính xác hoàn toàn!</span> <code>${App.escapeHtml(s.de)}</code>`;
+          fb.innerHTML = `<span style="color: var(--success); font-weight: 700;">✅ Chính xác hoàn toàn!</span> <code>${App.escapeHtml(s.de)}</code>${pronBtnHtml}`;
           App.speakGerman(s.de);
         } else {
-          fb.innerHTML = `<span style="color: var(--warn); font-weight: 700;">⚠️ Chưa khớp hoàn toàn với câu mẫu.</span><br/>Đáp án gợi ý: <strong>${App.escapeHtml(s.de)}</strong><br/><span class="muted small">Mẹo: Bấm "AI chấm & sửa lỗi" vì câu của bạn vẫn có thể đúng theo cách diễn đạt khác!</span>`;
+          fb.innerHTML = `<span style="color: var(--warn); font-weight: 700;">⚠️ Chưa khớp hoàn toàn với câu mẫu.</span><br/>Đáp án gợi ý: <strong>${App.escapeHtml(s.de)}</strong>${pronBtnHtml}<br/><span class="muted small">Mẹo: Bấm "AI chấm & sửa lỗi" vì câu của bạn vẫn có thể đúng theo cách diễn đạt khác!</span>`;
         }
       } else if (action === 'show-ref') {
         fb.classList.remove('hidden');
-        fb.innerHTML = `💡 <strong>Đáp án tham khảo:</strong> ${App.escapeHtml(s.de)} <button type="button" class="icon-btn" style="margin-left:6px;" data-saction="speak-ref" data-sidx="${idx}">🔊</button>`;
+        fb.innerHTML = `💡 <strong>Đáp án tham khảo:</strong> ${App.escapeHtml(s.de)} <button type="button" class="icon-btn" style="margin-left:6px;" data-saction="speak-ref" data-sidx="${idx}">🔊</button> <button type="button" class="btn btn-mic btn-xs" style="margin-left:4px;" data-saction="pronounce-ref" data-sidx="${idx}">🎤 Luyện phát âm</button>`;
       } else if (action === 'speak-ref') {
         App.speakGerman(s.de);
       } else if (action === 'speak-ai-corrected') {
         App.speakGerman(btn.dataset.speakText || s.de);
+      } else if (action === 'pronounce-ref') {
+        App.handlePronounceToggle(btn, s.de, $(`transPronounce_${idx}`), 'sentence');
+      } else if (action === 'pronounce-ai-corrected') {
+        App.handlePronounceToggle(btn, btn.dataset.speakText || s.de, $(`transPronounce_${idx}`), 'sentence');
       } else if (action === 'reset-chips') {
         if (s.de) {
           buildChipStateForSentence(idx, s.de);
