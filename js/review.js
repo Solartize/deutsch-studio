@@ -89,14 +89,28 @@
     }
     const scope = $('reviewScopeFilter').value;
     const einheit = $('reviewEinheitFilter').value;
+    const topic = $('reviewTopicFilter') ? $('reviewTopicFilter').value : '';
+    const type = $('reviewTypeFilter') ? $('reviewTypeFilter').value : '';
+    const level = $('reviewLevelFilter') ? $('reviewLevelFilter').value : '';
+
     return App.appData.vocab.filter((v) => {
       if (einheit && v.einheit !== einheit) return false;
+      if (topic && v.topic !== topic) return false;
+      if (type && v.type !== type) return false;
+      if (level && App.normalizeLevel(v.level, 'A1') !== level) return false;
       if (scope === 'due') return App.isVocabDue(v);
       if (scope === 'wrong') return v.wrongCount > 0;
       if (scope === 'hard') return v.hard;
       return true;
     });
   };
+
+  function buildEmptyFilterHtml() {
+    if (!App.appData.vocab.length) {
+      return `<div class="empty-state">Kho từ vựng đang trống. Hãy thêm từ ở Tab <strong>Kho Từ Vựng</strong> trước nhé!</div>`;
+    }
+    return `<div class="empty-state">🔍 Không có từ vựng nào khớp với tổ hợp bộ lọc hiện tại. Hãy nới lỏng bộ lọc (<strong>Einheit</strong>, <strong>Chủ đề</strong>, <strong>Loại từ</strong>, <strong>Cấp độ</strong>) hoặc đổi phạm vi sang <strong>Tất cả từ vựng</strong>.</div>`;
+  }
 
   App.renderDailyStatsUI = () => {
     const $ = App.$;
@@ -169,7 +183,7 @@
     if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const container = $('flashcardContainer');
     if (!flashcardQueue.length) {
-      container.innerHTML = `<div class="empty-state">🎉 Không còn từ nào cần ôn trong phạm vi này! Hãy đổi bộ lọc sang <strong>Tất cả từ vựng</strong> để luyện thêm.</div>`;
+      container.innerHTML = buildEmptyFilterHtml();
       return;
     }
     if (flashcardIndex >= flashcardQueue.length) {
@@ -192,12 +206,13 @@
     const srsBadgeText = v.status === 'mastered'
       ? 'Đã thuộc'
       : `SRS Chặng ${Number(v.srsLevel || 0)}/4`;
+    const level = App.normalizeLevel(v.level, 'A1');
 
     container.innerHTML = `
       <div class="flashcard-wrap">
         <div class="flashcard-counter">
           <span>Thẻ ${flashcardIndex + 1} / ${flashcardQueue.length} • <span class="meta-tag tag-srs">${srsBadgeText}</span></span>
-          <span>${App.escapeHtml(v.einheit)} • ${App.escapeHtml(v.topic)}</span>
+          <span><span class="meta-tag ${App.getLevelColorClass(level)}">${App.escapeHtml(level)}</span> • ${App.escapeHtml(v.einheit)} • ${App.escapeHtml(v.topic)}</span>
         </div>
         <div class="flashcard-scene" id="fcScene">
           <div class="flashcard-inner">
@@ -284,12 +299,15 @@
     if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const container = $('quizContainer');
     const pool = App.getReviewPool();
+    if (!pool.length) {
+      container.innerHTML = buildEmptyFilterHtml();
+      return;
+    }
     if (App.appData.vocab.length < 4) {
       container.innerHTML = `<div class="empty-state">Cần ít nhất 4 từ vựng trong kho để tạo trắc nghiệm 4 đáp án.</div>`;
       return;
     }
-    const sourcePool = pool.length ? pool : App.appData.vocab;
-    const target = sourcePool[Math.floor(Math.random() * sourcePool.length)];
+    const target = pool[Math.floor(Math.random() * pool.length)];
 
     const distractors = App.appData.vocab
       .filter((v) => v.id !== target.id)
@@ -390,15 +408,16 @@
   function renderSpeedStartScreen() {
     const $ = App.$;
     const pool = App.getReviewPool();
-    const nouns = pool.filter((v) => ['der', 'die', 'das'].includes(v.article));
-    const fallbackNouns = customReviewIds
-      ? nouns
-      : App.appData.vocab.filter((v) => ['der', 'die', 'das'].includes(v.article));
-    const usable = nouns.length ? nouns : fallbackNouns;
     const container = $('speedContainer');
 
+    if (!pool.length) {
+      container.innerHTML = buildEmptyFilterHtml();
+      return;
+    }
+
+    const usable = pool.filter((v) => ['der', 'die', 'das'].includes(v.article));
     if (!usable.length) {
-      container.innerHTML = `<div class="empty-state">${customReviewIds ? 'Nhóm từ bạn chọn không có danh từ nào mang mạo từ <strong>der / die / das</strong> để chơi Speed Test.' : 'Cần ít nhất 1 danh từ có mạo từ <strong>der / die / das</strong> để chơi Speed Test.'}</div>`;
+      container.innerHTML = `<div class="empty-state">${customReviewIds ? 'Nhóm từ bạn chọn không có danh từ nào mang mạo từ <strong>der / die / das</strong> để chơi Speed Test.' : 'Tổ hợp bộ lọc hiện tại không có danh từ nào mang mạo từ <strong>der / die / das</strong> để chơi Speed Test.'}</div>`;
       return;
     }
 
@@ -592,9 +611,8 @@
   // --- Mode 4: Written (Tự luận) ---
   function initWrittenMode() {
     const pool = App.getReviewPool();
-    const source = pool.length ? pool : App.appData.vocab;
     writtenState = {
-      queue: [...source].sort(() => Math.random() - 0.5),
+      queue: [...pool].sort(() => Math.random() - 0.5),
       index: 0,
       answered: 0,
       correct: 0,
@@ -619,7 +637,7 @@
     updateWrittenProgress();
 
     if (!writtenState.queue.length) {
-      container.innerHTML = `<div class="empty-state">Chưa có từ vựng nào để luyện Tự luận. Hãy thêm từ ở Tab <strong>Kho Từ Vựng</strong>!</div>`;
+      container.innerHTML = buildEmptyFilterHtml();
       return;
     }
 
@@ -645,6 +663,7 @@
         <div class="written-meta-row">
           <span class="meta-tag ${App.getWordTypeClass(item.type)}">${App.escapeHtml(item.type)}</span>
           <span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>
+          <span class="meta-tag ${App.getLevelColorClass(item.level)}">${App.escapeHtml(App.normalizeLevel(item.level, 'A1'))}</span>
           <span class="meta-tag ${App.getTopicColorClass(item.topic)}">${App.escapeHtml(item.topic)}</span>
         </div>
         <div class="written-prompt">${App.escapeHtml(promptText)}</div>
@@ -818,9 +837,8 @@
   // --- Mode 5: Dictation (Nghe điền) ---
   function initDictationMode() {
     const pool = App.getReviewPool();
-    const source = pool.length ? pool : App.appData.vocab;
     dictationState = {
-      queue: [...source].sort(() => Math.random() - 0.5),
+      queue: [...pool].sort(() => Math.random() - 0.5),
       index: 0,
       answered: 0,
       correct: 0,
@@ -845,7 +863,7 @@
     updateDictationProgress();
 
     if (!dictationState.queue.length) {
-      container.innerHTML = `<div class="empty-state">Chưa có từ vựng nào để luyện Nghe điền. Hãy thêm từ ở Tab <strong>Kho Từ Vựng</strong>!</div>`;
+      container.innerHTML = buildEmptyFilterHtml();
       return;
     }
 
@@ -865,6 +883,7 @@
         <div class="written-meta-row">
           <span class="meta-tag ${App.getWordTypeClass(item.type)}">${App.escapeHtml(item.type)}</span>
           <span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>
+          <span class="meta-tag ${App.getLevelColorClass(item.level)}">${App.escapeHtml(App.normalizeLevel(item.level, 'A1'))}</span>
           <span class="meta-tag">🎧 Nghe &amp; gõ tiếng Đức</span>
         </div>
 
@@ -1111,8 +1130,9 @@
       App.initActiveReviewMode();
     });
 
-    $('reviewScopeFilter').addEventListener('change', App.initActiveReviewMode);
-    $('reviewEinheitFilter').addEventListener('change', App.initActiveReviewMode);
+    ['reviewScopeFilter', 'reviewEinheitFilter', 'reviewTopicFilter', 'reviewTypeFilter', 'reviewLevelFilter'].forEach((id) => {
+      if ($(id)) $(id).addEventListener('change', App.initActiveReviewMode);
+    });
 
     $('quizDirectionToggle').addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');

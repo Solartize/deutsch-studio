@@ -858,7 +858,7 @@ input:focus, select:focus, textarea:focus {
 
 .review-scope select {
   width: auto;
-  min-width: 150px;
+  min-width: 128px;
 }
 
 /* Segmented Control */
@@ -2543,6 +2543,32 @@ input:focus, select:focus, textarea:focus {
   font-weight: 700;
 }
 
+/* CEFR Level Badges (A1, A2, B1, B2) */
+.tag-level-a1 {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.38);
+  font-weight: 700;
+}
+.tag-level-a2 {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.38);
+  font-weight: 700;
+}
+.tag-level-b1 {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.38);
+  font-weight: 700;
+}
+.tag-level-b2 {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.38);
+  font-weight: 700;
+}
+
 /* Light Mode Tag Adjustments for High Contrast */
 [data-theme="light"] .tag-type-noun { background: #f3e8ff; color: #7e22ce; border-color: #d8b4fe; }
 [data-theme="light"] .tag-type-verb { background: #cffafe; color: #0e7490; border-color: #67e8f9; }
@@ -2562,6 +2588,11 @@ input:focus, select:focus, textarea:focus {
   color: #0369a1;
   border-color: #7dd3fc;
 }
+
+[data-theme="light"] .tag-level-a1 { background: #d1fae5; color: #047857; border-color: #6ee7b7; }
+[data-theme="light"] .tag-level-a2 { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
+[data-theme="light"] .tag-level-b1 { background: #fef3c7; color: #b45309; border-color: #fcd34d; }
+[data-theme="light"] .tag-level-b2 { background: #ffe4e6; color: #be123c; border-color: #fda4af; }
 
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1120px) and (min-width: 641px) {
@@ -2611,10 +2642,22 @@ input:focus, select:focus, textarea:focus {
     flex: 1 1 180px;
   }
   .verb-set-row select,
-  .grammar-review-selector select,
+  .grammar-review-selector select {
+    width: 100%;
+    min-width: 0;
+  }
+  .review-scope {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
   .review-scope select {
     width: 100%;
     min-width: 0;
+  }
+  .review-scope select:first-child {
+    grid-column: span 2;
   }
   .vocab-grid,
   .grammar-grid {

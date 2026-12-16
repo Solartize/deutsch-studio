@@ -176,7 +176,7 @@
             </select>
           </div>
 
-          <!-- ROW 2: 1 + 1 + 2 COLUMNS -->
+          <!-- ROW 2: 4 EQUAL COLUMNS -->
           <div class="form-group">
             <label for="vocabTopic">Chủ đề</label>
             <input type="text" id="vocabTopic" list="topicDatalist" placeholder="VD: Essen &amp; Trinken..." autocomplete="off" />
@@ -205,7 +205,17 @@
             </select>
           </div>
 
-          <div class="form-group span-2-of-4">
+          <div class="form-group">
+            <label for="vocabLevel">Cấp độ</label>
+            <select id="vocabLevel">
+              <option value="A1" selected>A1</option>
+              <option value="A2">A2</option>
+              <option value="B1">B1</option>
+              <option value="B2">B2</option>
+            </select>
+          </div>
+
+          <div class="form-group">
             <label for="vocabNote">Ghi chú mẹo nhớ</label>
             <input type="text" id="vocabNote" placeholder="VD: Hậu tố -chen luôn là das..." />
           </div>
@@ -266,6 +276,13 @@
             <option value="Einheit 15">Einheit 15</option>
             <option value="Einheit 16">Einheit 16</option>
           </select>
+          <select id="filterVocabLevel">
+            <option value="">Tất cả cấp độ</option>
+            <option value="A1">A1</option>
+            <option value="A2">A2</option>
+            <option value="B1">B1</option>
+            <option value="B2">B2</option>
+          </select>
           <select id="filterVocabStatus">
             <option value="">Tất cả trạng thái</option>
             <option value="new">Chưa học</option>
@@ -304,6 +321,15 @@
                 <option value="Einheit 16">Einheit 16</option>
               </select>
               <button type="button" class="btn btn-secondary btn-xs" id="btnBulkAssignVocabEinheit">Gán Bài</button>
+            </div>
+            <div class="bulk-assign-group">
+              <select id="bulkAssignVocabLevel" aria-label="Chọn cấp độ để gán">
+                <option value="A1" selected>A1</option>
+                <option value="A2">A2</option>
+                <option value="B1">B1</option>
+                <option value="B2">B2</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnBulkAssignVocabLevel">Gán Cấp độ</button>
             </div>
           </div>
           <div class="bulk-bar-actions">
@@ -404,6 +430,24 @@
               <option value="Einheit 14">Einheit 14</option>
               <option value="Einheit 15">Einheit 15</option>
               <option value="Einheit 16">Einheit 16</option>
+            </select>
+            <select id="reviewTopicFilter" title="Lọc theo Chủ đề">
+              <option value="">Mọi chủ đề</option>
+            </select>
+            <select id="reviewTypeFilter" title="Lọc theo Loại từ">
+              <option value="">Mọi loại từ</option>
+              <option value="Danh từ">Danh từ</option>
+              <option value="Động từ">Động từ</option>
+              <option value="Tính từ">Tính từ</option>
+              <option value="Trạng từ">Trạng từ</option>
+              <option value="Cụm từ">Cụm từ</option>
+            </select>
+            <select id="reviewLevelFilter" title="Lọc theo Cấp độ">
+              <option value="">Mọi cấp độ</option>
+              <option value="A1">A1</option>
+              <option value="A2">A2</option>
+              <option value="B1">B1</option>
+              <option value="B2">B2</option>
             </select>
           </div>
         </div>
@@ -989,12 +1033,12 @@
       </div>
       <div class="modal-body">
         <div class="format-guide-bar">
-          <strong>Định dạng:</strong> <code>Mạo từ | Từ tiếng Đức | Số nhiều | Nghĩa tiếng Việt | Loại từ | Chủ đề | Einheit</code>
+          <strong>Định dạng:</strong> <code>Mạo từ | Từ tiếng Đức | Số nhiều | Nghĩa tiếng Việt | Loại từ | Chủ đề | Einheit | Cấp độ</code>
         </div>
 
         <div class="form-group">
-          <textarea id="bulkRawInput" class="bulk-textarea" rows="7" placeholder="der | Apfel | die Äpfel | quả táo | Danh từ | Essen &amp; Trinken | Einheit 4&#10;die | Banane | die Bananen | quả chuối | Danh từ | Essen &amp; Trinken | Einheit 4&#10;- | einkaufen | - | mua sắm | Động từ | - | Einheit 4&#10;das | Brot | | bánh mì"></textarea>
-          <p class="muted small">Chỉ bắt buộc <strong>Từ tiếng Đức</strong> và <strong>Nghĩa tiếng Việt</strong>. Các cột khác có thể bỏ trống hoặc điền dấu <code>-</code>.</p>
+          <textarea id="bulkRawInput" class="bulk-textarea" rows="7" placeholder="der | Apfel | die Äpfel | quả táo | Danh từ | Essen &amp; Trinken | Einheit 4 | A1&#10;die | Banane | die Bananen | quả chuối | Danh từ | Essen &amp; Trinken | Einheit 4 | A1&#10;- | einkaufen | - | mua sắm | Động từ | - | Einheit 4 | A1&#10;das | Brot | | bánh mì"></textarea>
+          <p class="muted small">Chỉ bắt buộc <strong>Từ tiếng Đức</strong> và <strong>Nghĩa tiếng Việt</strong>. Các cột khác (gồm Cấp độ A1/A2/B1/B2) có thể bỏ trống hoặc điền dấu <code>-</code>.</p>
         </div>
 
         <div id="bulkPreviewSection" class="hidden">
@@ -1026,7 +1070,7 @@
       </div>
       <div class="modal-body">
         <p class="muted">Dán một đoạn hội thoại hoặc bài đọc tiếng Đức A1. AI sẽ lọc ra các từ vựng mới quan trọng kèm mạo từ, số nhiều và nghĩa tiếng Việt.</p>
-        <div class="form-grid-2">
+        <div class="form-grid">
           <div class="form-group">
             <label for="passageTopic">Chủ đề gán cho từ</label>
             <select id="passageTopic"></select>
@@ -1050,6 +1094,15 @@
               <option value="Einheit 14">Einheit 14</option>
               <option value="Einheit 15">Einheit 15</option>
               <option value="Einheit 16">Einheit 16</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="passageLevel">Cấp độ</label>
+            <select id="passageLevel">
+              <option value="A1" selected>A1</option>
+              <option value="A2">A2</option>
+              <option value="B1">B1</option>
+              <option value="B2">B2</option>
             </select>
           </div>
         </div>

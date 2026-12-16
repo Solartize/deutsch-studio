@@ -49,6 +49,16 @@
     filterSel.innerHTML = `<option value="">Tất cả chủ đề</option>` +
       App.appData.topics.map((t) => `<option value="${App.escapeHtml(t)}">${App.escapeHtml(t)}</option>`).join('');
     if (prevFilter && App.appData.topics.includes(prevFilter)) filterSel.value = prevFilter;
+
+    const reviewTopicSel = $('reviewTopicFilter');
+    if (reviewTopicSel) {
+      const prevReviewTopic = reviewTopicSel.value;
+      reviewTopicSel.innerHTML = `<option value="">Mọi chủ đề</option>` +
+        App.appData.topics.map((t) => `<option value="${App.escapeHtml(t)}">${App.escapeHtml(t)}</option>`).join('');
+      if (prevReviewTopic && App.appData.topics.includes(prevReviewTopic)) {
+        reviewTopicSel.value = prevReviewTopic;
+      }
+    }
   };
 
   App.renderVocabTab = () => {
@@ -65,6 +75,7 @@
     const fType = $('filterVocabType').value;
     const fTopic = $('filterVocabTopic').value;
     const fEinheit = $('filterVocabEinheit').value;
+    const fLevel = $('filterVocabLevel') ? $('filterVocabLevel').value : '';
     const fStatus = $('filterVocabStatus').value;
 
     const filtered = App.appData.vocab.filter((v) => {
@@ -75,6 +86,7 @@
       if (fType && v.type !== fType) return false;
       if (fTopic && v.topic !== fTopic) return false;
       if (fEinheit && v.einheit !== fEinheit) return false;
+      if (fLevel && App.normalizeLevel(v.level, 'A1') !== fLevel) return false;
       if (fStatus === 'new' && v.status !== 'new') return false;
       if (fStatus === 'mastered' && v.status !== 'mastered') return false;
       if (fStatus === 'wrong' && !(v.wrongCount > 0)) return false;
@@ -98,6 +110,8 @@
       const isSelected = selectedVocabIds.has(v.id);
       const typeCls = App.getWordTypeClass(v.type);
       const topicCls = App.getTopicColorClass(v.topic);
+      const level = App.normalizeLevel(v.level, 'A1');
+      const levelCls = App.getLevelColorClass(level);
       return `
         <article class="vocab-card border-${ac} ${v.status === 'mastered' ? 'is-mastered' : ''} ${isSelected ? 'is-selected' : ''}" data-vocab-card="${v.id}">
           <div class="vocab-card-top">
@@ -118,6 +132,7 @@
             <span class="meta-tag ${typeCls}">${App.escapeHtml(v.type)}</span>
             <span class="meta-tag ${topicCls}">${App.escapeHtml(v.topic)}</span>
             <span class="tag-einheit">${App.escapeHtml(v.einheit)}</span>
+            <span class="meta-tag ${levelCls}">${App.escapeHtml(level)}</span>
             ${v.wrongCount > 0 ? `<span class="meta-tag tag-wrong">Sai ${v.wrongCount} lần</span>` : ''}
             ${v.hard ? `<span class="meta-tag tag-hard">★ Khó nhớ</span>` : ''}
             ${v.status === 'scheduled' && v.srsLevel > 0 ? `<span class="meta-tag tag-srs">SRS Chặng ${v.srsLevel}/4</span>` : ''}
@@ -145,6 +160,7 @@
     $('vocabEditId').value = '';
     $('vocabForm').reset();
     $('vocabEinheit').value = 'Einheit 4';
+    if ($('vocabLevel')) $('vocabLevel').value = 'A1';
     $('vocabFormTitle').textContent = 'Thêm từ vựng mới';
     $('btnSaveVocab').textContent = '💾 Lưu từ vựng';
     $('btnCancelEditVocab').classList.add('hidden');
@@ -162,6 +178,7 @@
     $('vocabType').value = v.type || 'Danh từ';
     $('vocabTopic').value = v.topic || '';
     $('vocabEinheit').value = v.einheit || 'Einheit 4';
+    if ($('vocabLevel')) $('vocabLevel').value = App.normalizeLevel(v.level, 'A1');
     $('vocabNote').value = v.note || '';
     $('vocabFormTitle').textContent = `Đang sửa từ: ${v.word}`;
     $('btnSaveVocab').textContent = '💾 Cập nhật từ';
@@ -182,7 +199,7 @@
     btn.disabled = true;
     btn.textContent = '⏳ Đang gọi AI...';
     try {
-      const prompt = `Bạn là giáo viên tiếng Đức theo giáo trình Das Leben A1 (Cornelsen).
+      const prompt = `Bạn là giáo viên tiếng Đức theo giáo trình Das Leben A1-A2 (Cornelsen).
 Hãy phân tích từ tiếng Đức: "${word}".
 Trả về JSON duy nhất với các khóa:
 {
@@ -191,7 +208,8 @@ Trả về JSON duy nhất với các khóa:
   "plural": "dạng số nhiều kèm die (hoặc '-' nếu không có)",
   "meaning": "nghĩa tiếng Việt ngắn gọn, tự nhiên",
   "type": "Danh từ" | "Động từ" | "Tính từ" | "Trạng từ" | "Cụm từ",
-  "note": "1 mẹo nhớ hoặc ví dụ A1 rất ngắn bằng tiếng Việt/Đức"
+  "level": "A1" | "A2" | "B1" | "B2",
+  "note": "1 mẹo nhớ hoặc ví dụ ngắn bằng tiếng Việt/Đức"
 }`;
       const rawRes = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 600 });
       const res = Array.isArray(rawRes) ? rawRes[0] : rawRes;
@@ -201,11 +219,13 @@ Trả về JSON duy nhất với các khóa:
       const normArt = String(res.article || '').trim();
       const validArticle = ['der', 'die', 'das', 'Plural', ''].includes(normArt) ? normArt : '';
       const validType = ['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'].includes(res.type) ? res.type : '';
+      const normLevel = String(res.level || '').trim().toUpperCase();
       $('vocabArticle').value = validType && validType !== 'Danh từ' ? '' : validArticle;
       if (res.word) $('vocabWord').value = String(res.word).trim();
       $('vocabPlural').value = res.plural ? String(res.plural).trim() : '-';
       if (res.meaning) $('vocabMeaning').value = String(res.meaning).trim();
       if (validType) $('vocabType').value = validType;
+      if ($('vocabLevel') && App.VALID_LEVELS.includes(normLevel)) $('vocabLevel').value = normLevel;
       if (res.note) $('vocabNote').value = String(res.note).trim();
       App.toast('AI đã điền thông tin từ vựng!', 'success');
     } catch (err) {
@@ -267,7 +287,7 @@ Trả về JSON duy nhất với các khóa:
 
     return lines.map((line) => {
       const parts = line.split('|').map((p) => p.trim());
-      let article = '', word = '', plural = '', meaning = '', type = '', topic = '', einheit = '';
+      let article = '', word = '', plural = '', meaning = '', type = '', topic = '', einheit = '', level = '';
 
       if (parts.length === 2 && !['der', 'die', 'das', 'plural', 'pl', '-', ''].includes(parts[0].toLowerCase())) {
         word = cleanPipeCell(parts[0]);
@@ -286,10 +306,14 @@ Trả về JSON duy nhất với các khóa:
         } else if (/^\d{1,2}$/.test(rawEinheit) && Number(rawEinheit) >= 1 && Number(rawEinheit) <= 16) {
           einheit = `Einheit ${rawEinheit}`;
         }
+        const rawLevel = cleanPipeCell(parts[7]).toUpperCase();
+        if (App.VALID_LEVELS.includes(rawLevel)) {
+          level = rawLevel;
+        }
       }
 
       const valid = Boolean(word && meaning);
-      return { article, word, plural, meaning, type, topic, einheit, valid };
+      return { article, word, plural, meaning, type, topic, einheit, level, valid };
     });
   }
 
@@ -324,6 +348,7 @@ Trả về JSON duy nhất với các khóa:
             <th>Loại từ</th>
             <th>Chủ đề</th>
             <th>Einheit</th>
+            <th>Cấp độ</th>
           </tr>
         </thead>
         <tbody>
@@ -337,6 +362,7 @@ Trả về JSON duy nhất với các khóa:
               <td>${App.escapeHtml(it.type || '-')}</td>
               <td>${App.escapeHtml(it.topic || '-')}</td>
               <td>${App.escapeHtml(it.einheit || '-')}</td>
+              <td>${it.level ? `<span class="meta-tag ${App.getLevelColorClass(it.level)}">${App.escapeHtml(it.level)}</span>` : '<span class="muted">-</span>'}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -393,6 +419,7 @@ Trả về JSON duy nhất với các khóa:
         type: $('vocabType').value,
         topic: typedTopic,
         einheit: $('vocabEinheit').value,
+        level: App.normalizeLevel($('vocabLevel') ? $('vocabLevel').value : 'A1', 'A1'),
         note: $('vocabNote').value.trim()
       };
       if (!payload.word || !payload.meaning) return;
@@ -431,8 +458,8 @@ Trả về JSON duy nhất với các khóa:
 
     // Vocab Filters
     $('vocabSearch').addEventListener('input', App.renderVocabTab);
-    ['filterVocabType', 'filterVocabTopic', 'filterVocabEinheit', 'filterVocabStatus'].forEach((id) => {
-      $(id).addEventListener('change', App.renderVocabTab);
+    ['filterVocabType', 'filterVocabTopic', 'filterVocabEinheit', 'filterVocabLevel', 'filterVocabStatus'].forEach((id) => {
+      if ($(id)) $(id).addEventListener('change', App.renderVocabTab);
     });
 
     // Vocab List Delegation
@@ -498,6 +525,25 @@ Trả về JSON duy nhất với các khóa:
         App.toast(`Đã gán ${einheit} cho ${updated} từ!`, 'success');
       }
     });
+
+    const btnBulkLevel = $('btnBulkAssignVocabLevel');
+    if (btnBulkLevel) {
+      btnBulkLevel.addEventListener('click', () => {
+        const level = App.normalizeLevel($('bulkAssignVocabLevel').value, 'A1');
+        let updated = 0;
+        App.appData.vocab.forEach((v) => {
+          if (selectedVocabIds.has(v.id)) {
+            v.level = level;
+            updated++;
+          }
+        });
+        if (updated) {
+          App.saveData();
+          App.renderVocabTab();
+          App.toast(`Đã gán cấp độ ${level} cho ${updated} từ!`, 'success');
+        }
+      });
+    }
 
     $('btnBulkReviewSelected').addEventListener('click', () => {
       const ids = [...selectedVocabIds];
@@ -609,7 +655,7 @@ Trả về JSON duy nhất với các khóa:
 
       const targets = bulkParsedItems
         .map((item, idx) => ({ item, idx }))
-        .filter(({ item }) => item.valid && (!item.article || !item.plural || !item.type || !item.topic || !item.einheit));
+        .filter(({ item }) => item.valid && (!item.article || !item.plural || !item.type || !item.topic || !item.einheit || !item.level));
 
       if (!targets.length) {
         App.toast('Tất cả các dòng hợp lệ đã đầy đủ thông tin!', 'info');
@@ -629,16 +675,17 @@ Trả về JSON duy nhất với các khóa:
           meaning: item.meaning,
           type: item.type,
           topic: item.topic,
-          einheit: item.einheit
+          einheit: item.einheit,
+          level: item.level
         }));
-        const prompt = `Bạn là giáo viên tiếng Đức theo giáo trình Das Leben A1 (Cornelsen).
+        const prompt = `Bạn là giáo viên tiếng Đức theo giáo trình Das Leben A1-A2 (Cornelsen).
 Cho danh sách từ vựng sau (một số trường đang bị trống ""), hãy CHỈ điền bổ sung các trường còn trống cho chính xác (giữ nguyên các trường đã có sẵn):
 Danh sách chủ đề gợi ý: ${JSON.stringify(App.appData.topics)}
 Dữ liệu:
 ${JSON.stringify(payloadList)}
 
 Trả về mảng JSON với cùng các phần tử và khóa:
-[{"idx": 0, "article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "topic": "Chủ đề phù hợp", "einheit": "Einheit 1..16"}]`;
+[{"idx": 0, "article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "topic": "Chủ đề phù hợp", "einheit": "Einheit 1..16", "level": "A1"|"A2"|"B1"|"B2"}]`;
 
         const rawFilled = await App.callAI(prompt, true, { tier: 'fast', maxOutputTokens: 800 });
         const filled = Array.isArray(rawFilled)
@@ -654,10 +701,12 @@ Trả về mảng JSON với cùng các phần tử và khóa:
           if (!item.type && ['Danh từ', 'Động từ', 'Tính từ', 'Trạng từ', 'Cụm từ'].includes(f.type)) item.type = f.type;
           if (!item.topic && f.topic) item.topic = f.topic;
           if (!item.einheit && f.einheit) item.einheit = f.einheit;
+          const normLvl = String(f.level || '').trim().toUpperCase();
+          if (!item.level && App.VALID_LEVELS.includes(normLvl)) item.level = normLvl;
         });
 
         const syncedRaw = bulkParsedItems.map((it) =>
-          `${it.article || '-'} | ${it.word} | ${it.plural || '-'} | ${it.meaning} | ${it.type || '-'} | ${it.topic || '-'} | ${it.einheit || '-'}`
+          `${it.article || '-'} | ${it.word} | ${it.plural || '-'} | ${it.meaning} | ${it.type || '-'} | ${it.topic || '-'} | ${it.einheit || '-'} | ${it.level || '-'}`
         ).join('\n');
         $('bulkRawInput').value = syncedRaw;
         bulkLastParsedRaw = syncedRaw.trim();
@@ -711,7 +760,8 @@ Trả về mảng JSON với cùng các phần tử và khóa:
           meaning: it.meaning,
           type: it.type || 'Danh từ',
           topic,
-          einheit: it.einheit || 'Einheit 4'
+          einheit: it.einheit || 'Einheit 4',
+          level: it.level || 'A1'
         }));
         count++;
       });
@@ -745,12 +795,13 @@ Trả về mảng JSON với cùng các phần tử và khóa:
         App.toast('Hãy dán đoạn hội thoại hoặc bài đọc tiếng Đức trước.', 'warn');
         return;
       }
+      const selectedLevel = App.normalizeLevel($('passageLevel') ? $('passageLevel').value : 'A1', 'A1');
       const btn = $('btnAiExtractPassage');
       btn.disabled = true;
       btn.textContent = '⏳ AI đang trích xuất...';
       try {
-        const prompt = `Bạn là giáo viên tiếng Đức Das Leben A1.
-Từ đoạn văn tiếng Đức sau, hãy trích xuất 6 đến 15 từ vựng quan trọng trình độ A1 (đưa động từ về nguyên mẫu, danh từ kèm mạo từ):
+        const prompt = `Bạn là giáo viên tiếng Đức Das Leben A1-A2.
+Từ đoạn văn tiếng Đức sau, hãy trích xuất 6 đến 15 từ vựng quan trọng phù hợp trình độ ${selectedLevel} (đưa động từ về nguyên mẫu, danh từ kèm mạo từ):
 """${text}"""
 Trả về mảng JSON:
 [{"article": "der"|"die"|"das"|"Plural"|"", "word": "Từ chuẩn", "plural": "die ... hoặc '-'", "meaning": "nghĩa tiếng Việt", "type": "Danh từ"|"Động từ"|"Tính từ"|"Trạng từ"|"Cụm từ", "note": "mẹo nhớ ngắn"}]`;
@@ -798,11 +849,12 @@ Trả về mảng JSON:
     $('btnConfirmPassageAdd').addEventListener('click', () => {
       const topic = $('passageTopic').value;
       const einheit = $('passageEinheit').value;
+      const level = App.normalizeLevel($('passageLevel') ? $('passageLevel').value : 'A1', 'A1');
       let count = 0;
       $('passagePreviewArea').querySelectorAll('input[type="checkbox"]:checked').forEach((cb) => {
         const it = passageParsedItems[Number(cb.dataset.passIdx)];
         if (it && it.word) {
-          App.appData.vocab.unshift(App.createVocabEntry({ ...it, topic, einheit }));
+          App.appData.vocab.unshift(App.createVocabEntry({ ...it, topic, einheit, level }));
           count++;
         }
       });
