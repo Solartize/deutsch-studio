@@ -119,6 +119,13 @@
         App.handleReviewKeydown(e);
       }
     });
+
+    // Background auto-pull & smart merge when returning to the tab (60s cooldown)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && typeof App.autoPullOnVisible === 'function') {
+        App.autoPullOnVisible();
+      }
+    });
   }
 
   // ==================== BOOTSTRAP ====================
@@ -137,6 +144,11 @@
     if (App.bindPracticeAiEvents) App.bindPracticeAiEvents();
 
     App.renderAll();
+
+    // Non-blocking background auto-pull & smart merge from Cloud Run on startup
+    if (typeof App.autoPullOnStartup === 'function') {
+      App.autoPullOnStartup();
+    }
 
     // Register PWA Service Worker
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

@@ -2,7 +2,7 @@
  * Deutsch Studio - Das Leben A1
  * Module: storage.js
  * Quản lý namespace window.DeutschApp, state dùng chung, tiện ích lõi,
- * localStorage, sao lưu/khôi phục JSON, xuất TXT và đồng bộ GitHub Gist.
+ * localStorage, sao lưu/khôi phục JSON, xuất TXT và đồng bộ Google Cloud Run.
  */
 
 (function () {
@@ -15,8 +15,9 @@
   App.SYNC_APP_ID = 'deutsch';
   App.DAY_MS = 24 * 60 * 60 * 1000;
   App.SRS_INTERVALS_DAYS = [1, 3, 7, 14];
-  App.GIST_FILENAME = 'deutsch-studio-a1-backup.json';
   App.SYNC_TIMEOUT_MS = 15000;
+  App.AUTO_SYNC_DEBOUNCE_MS = 2500;
+  App.AUTO_PULL_COOLDOWN_MS = 60 * 1000;
 
   App.getTodayKey = () => {
     const d = new Date();
@@ -94,19 +95,15 @@
   };
 
   App.settings = {
+    settingsVersion: 2,
     theme: 'dark',
-    aiProvider: 'gemini',
-    geminiApiKey: '',
-    openrouterApiKey: '',
     backendUrl: '',
     backendPin: '',
     pullMergeMode: 'merge',
-    lastBackendSyncedAt: '',
-    githubToken: '',
-    gistId: '',
-    autoSync: false,
+    autoPullOnStart: true,
+    autoSync: true,
     lastSyncAt: '',
-    lastSyncedRemoteAt: ''
+    lastBackendSyncedAt: ''
   };
 
   App.ui = {
@@ -115,6 +112,8 @@
 
   let autoSyncTimer = null;
   let backendSyncInFlight = false;
+  let pendingAutoSync = false;
+  let lastAutoPullSuccessAt = 0;
 
   App.normalizeBackendUrl = (raw) => String(raw || '').trim().replace(/\/+$/, '');
 
@@ -469,7 +468,24 @@
     try {
       const savedSettings = localStorage.getItem(App.SETTINGS_KEY);
       if (savedSettings) {
-        App.settings = { ...App.settings, ...JSON.parse(savedSettings) };
+        const parsed = JSON.parse(savedSettings);
+        if (parsed && typeof parsed === 'object') {
+          const isMigrated = parsed.settingsVersion === 2;
+          App.settings = {
+            settingsVersion: 2,
+            theme: parsed.theme === 'light' ? 'light' : 'dark',
+            backendUrl: typeof parsed.backendUrl === 'string' ? parsed.backendUrl : '',
+            backendPin: typeof parsed.backendPin === 'string' ? parsed.backendPin : '',
+            pullMergeMode: parsed.pullMergeMode === 'overwrite' ? 'overwrite' : 'merge',
+            autoPullOnStart: typeof parsed.autoPullOnStart === 'boolean' ? parsed.autoPullOnStart : true,
+            autoSync: isMigrated && typeof parsed.autoSync === 'boolean' ? parsed.autoSync : true,
+            lastSyncAt: typeof parsed.lastSyncAt === 'string' ? parsed.lastSyncAt : '',
+            lastBackendSyncedAt: typeof parsed.lastBackendSyncedAt === 'string' ? parsed.lastBackendSyncedAt : ''
+          };
+          if (!isMigrated) {
+            localStorage.setItem(App.SETTINGS_KEY, JSON.stringify(App.settings));
+          }
+        }
       }
     } catch (e) {
       console.warn('Could not load settings:', e);
@@ -510,24 +526,27 @@
     App.updateHeaderDots();
   };
 
+  App.scheduleAutoSync = () => {
+    if (!App.settings.autoSync || !App.hasBackendConfig()) return;
+    clearTimeout(autoSyncTimer);
+    autoSyncTimer = setTimeout(() => {
+      autoSyncTimer = null;
+      if (backendSyncInFlight) {
+        pendingAutoSync = true;
+        return;
+      }
+      App.pushToBackend(true);
+    }, App.AUTO_SYNC_DEBOUNCE_MS);
+  };
+
   App.saveData = (triggerAutoSync = true, preserveUpdatedAt = false) => {
     if (!preserveUpdatedAt) {
       App.appData.updatedAt = new Date().toISOString();
     }
     localStorage.setItem(App.STORAGE_KEY, JSON.stringify(App.appData));
     App.updateBadges();
-    if (triggerAutoSync && App.settings.autoSync) {
-      if (App.hasBackendConfig()) {
-        clearTimeout(autoSyncTimer);
-        autoSyncTimer = setTimeout(() => {
-          App.pushToBackend(true);
-        }, 1500);
-      } else if (App.settings.githubToken && App.settings.gistId) {
-        clearTimeout(autoSyncTimer);
-        autoSyncTimer = setTimeout(() => {
-          App.pushToGist(true);
-        }, 1500);
-      }
+    if (triggerAutoSync) {
+      App.scheduleAutoSync();
     }
   };
 
@@ -538,25 +557,12 @@
 
   App.updateHeaderDots = () => {
     const hasBackend = App.hasBackendConfig();
-    const apiDot = App.$('apiStatusDot');
     const syncDot = App.$('syncStatusDot');
-    if (apiDot) {
-      apiDot.classList.toggle(
-        'connected',
-        hasBackend || Boolean(App.settings.geminiApiKey || App.settings.openrouterApiKey)
-      );
-    }
     if (syncDot) {
-      syncDot.classList.toggle(
-        'connected',
-        hasBackend || Boolean(App.settings.githubToken && App.settings.gistId)
-      );
+      syncDot.classList.toggle('connected', hasBackend);
     }
     if (typeof App.updateBackendConnectionCard === 'function') {
       App.updateBackendConnectionCard();
-    }
-    if (typeof App.updateBackendProxyBanner === 'function') {
-      App.updateBackendProxyBanner();
     }
   };
 
@@ -590,7 +596,6 @@
   }
 
   const BACKEND_SYNC_BTN_IDS = ['btnSyncBackend', 'btnPushBackend', 'btnPullBackend'];
-  const GIST_SYNC_BTN_IDS = ['btnCreateGist', 'btnPushGist', 'btnPullGist'];
 
   function beginButtonLoading(activeBtnId, loadingLabel, groupIds) {
     const activeBtn = activeBtnId ? App.$(activeBtnId) : null;
@@ -646,19 +651,6 @@
     hostEl.textContent = host;
   };
 
-  App.switchSyncTab = (tabName) => {
-    const activeTab = tabName === 'gist' ? 'gist' : 'cloudrun';
-    document.querySelectorAll('#syncModeTabs [data-sync-tab]').forEach((btn) => {
-      const isActive = btn.dataset.syncTab === activeTab;
-      btn.classList.toggle('active', isActive);
-      btn.setAttribute('aria-selected', String(isActive));
-    });
-    const cloudPane = App.$('syncPaneCloudRun');
-    const gistPane = App.$('syncPaneGist');
-    if (cloudPane) cloudPane.classList.toggle('hidden', activeTab !== 'cloudrun');
-    if (gistPane) gistPane.classList.toggle('hidden', activeTab !== 'gist');
-  };
-
   function getVocabSrsRank(v) {
     if (!v) return -1;
     if (v.status === 'mastered') return 100;
@@ -667,7 +659,7 @@
     return lvl * 10 + bonus;
   }
 
-  function mergeSingleVocab(localItem, remoteItem) {
+  function mergeSingleVocab(localItem, remoteItem, preferLocalTie = false) {
     const l = App.createVocabEntry(localItem);
     const r = App.createVocabEntry(remoteItem);
     const lRank = getVocabSrsRank(l);
@@ -681,10 +673,22 @@
       winner = l;
       loser = r;
       keptLocalProgress = true;
-    } else if (lRank === rRank && (l.nextReview || 0) > (r.nextReview || 0)) {
-      winner = l;
-      loser = r;
-      keptLocalProgress = true;
+    } else if (lRank === rRank) {
+      const lNext = l.nextReview || 0;
+      const rNext = r.nextReview || 0;
+      if (lNext > rNext) {
+        winner = l;
+        loser = r;
+        keptLocalProgress = true;
+      } else if (lNext === rNext) {
+        const lTs = Date.parse(localItem?.updatedAt || l.createdAt || '') || 0;
+        const rTs = Date.parse(remoteItem?.updatedAt || r.createdAt || '') || 0;
+        if (lTs > rTs || (lTs === rTs && preferLocalTie)) {
+          winner = l;
+          loser = r;
+          keptLocalProgress = true;
+        }
+      }
     }
 
     const merged = {
@@ -697,9 +701,59 @@
     return { entry: merged, keptLocalProgress };
   }
 
+  function computeAppDataFingerprint(data) {
+    const d = data && typeof data === 'object' ? data : {};
+    const normVocab = (Array.isArray(d.vocab) ? d.vocab : [])
+      .map(App.createVocabEntry)
+      .sort((a, b) => {
+        const ka = `${a.id || ''}|${a.article || ''}|${a.word || ''}`.toLowerCase();
+        const kb = `${b.id || ''}|${b.article || ''}|${b.word || ''}`.toLowerCase();
+        return ka.localeCompare(kb);
+      });
+    const normGrammar = (Array.isArray(d.grammar) ? d.grammar : [])
+      .filter((g) => g && typeof g === 'object')
+      .map((g) => ({
+        ...g,
+        mastered: Boolean(g.mastered),
+        explanation: g.explanation || '',
+        examples: Array.isArray(g.examples) ? g.examples : []
+      }))
+      .sort((a, b) => {
+        const ka = `${a.id || ''}|${a.title || ''}`.toLowerCase();
+        const kb = `${b.id || ''}|${b.title || ''}`.toLowerCase();
+        return ka.localeCompare(kb);
+      });
+    const normTopics = (Array.isArray(d.topics) ? d.topics : [])
+      .map((t) => String(t || '').trim())
+      .filter(Boolean)
+      .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    const normVerbSets = (Array.isArray(d.customVerbSets) ? d.customVerbSets : [])
+      .map((vs) => ({ ...vs }))
+      .sort((a, b) => String(a?.id || a?.name || '').localeCompare(String(b?.id || b?.name || '')));
+    const normErrors = App.normalizeAiErrorLogs(d.aiErrorLogs)
+      .sort((a, b) => a.errorText.toLowerCase().localeCompare(b.errorText.toLowerCase()));
+    const rawScores = d.tableScores && typeof d.tableScores === 'object' ? d.tableScores : {};
+    const sortedScores = {};
+    Object.keys(rawScores).sort().forEach((k) => {
+      sortedScores[k] = rawScores[k];
+    });
+    return JSON.stringify({
+      topics: normTopics,
+      vocab: normVocab,
+      grammar: normGrammar,
+      customVerbSets: normVerbSets,
+      tableScores: sortedScores,
+      stats: App.normalizeStats(d.stats),
+      aiErrorLogs: normErrors
+    });
+  }
+
   App.mergeAppData = (localData, remoteData) => {
     const local = localData && typeof localData === 'object' ? localData : {};
     const remote = remoteData && typeof remoteData === 'object' ? remoteData : {};
+    const rTime = Date.parse(remote.updatedAt || '') || 0;
+    const lTime = Date.parse(local.updatedAt || '') || 0;
+    const preferLocalTie = lTime > rTime;
 
     // 1. Topics union
     const topicSeen = new Set();
@@ -737,7 +791,7 @@
         matchIdx = wordKeyToIdx.get(wk);
       }
       if (matchIdx !== undefined) {
-        const { entry, keptLocalProgress } = mergeSingleVocab(lv, mergedVocab[matchIdx]);
+        const { entry, keptLocalProgress } = mergeSingleVocab(lv, mergedVocab[matchIdx], preferLocalTie);
         mergedVocab[matchIdx] = entry;
         if (keptLocalProgress) localAdditionsOrHigherSrs = true;
       } else {
@@ -749,7 +803,7 @@
       }
     });
 
-    // 3. Grammar union (preserve mastered = true from either side)
+    // 3. Grammar union (preserve mastered = true from either side & prefer newer)
     const remoteGrammar = Array.isArray(remote.grammar) ? remote.grammar : [];
     const localGrammar = Array.isArray(local.grammar) ? local.grammar : [];
     const mergedGrammar = remoteGrammar.map((g) => ({ ...g }));
@@ -768,14 +822,19 @@
       if (idx !== undefined) {
         const rg = mergedGrammar[idx];
         const mastered = Boolean(rg.mastered || lg.mastered);
-        if (lg.mastered && !rg.mastered) localAdditionsOrHigherSrs = true;
+        const lgTs = Date.parse(lg.updatedAt || '') || 0;
+        const rgTs = Date.parse(rg.updatedAt || '') || 0;
+        const useLocalBase = lgTs > rgTs || (lgTs === rgTs && preferLocalTie);
+        const primary = useLocalBase ? lg : rg;
+        const secondary = useLocalBase ? rg : lg;
+        if ((lg.mastered && !rg.mastered) || useLocalBase) localAdditionsOrHigherSrs = true;
         mergedGrammar[idx] = {
-          ...rg,
+          ...primary,
           mastered,
-          explanation: rg.explanation || lg.explanation || '',
-          examples: (Array.isArray(rg.examples) && rg.examples.length >= (Array.isArray(lg.examples) ? lg.examples.length : 0))
-            ? rg.examples
-            : (Array.isArray(lg.examples) ? lg.examples : [])
+          explanation: primary.explanation || secondary.explanation || '',
+          examples: (Array.isArray(primary.examples) && primary.examples.length >= (Array.isArray(secondary.examples) ? secondary.examples.length : 0))
+            ? primary.examples
+            : (Array.isArray(secondary.examples) ? secondary.examples : [])
         };
       } else {
         const newIdx = mergedGrammar.length;
@@ -862,8 +921,6 @@
       .sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0))
       .slice(0, 100);
 
-    const rTime = Date.parse(remote.updatedAt || '') || 0;
-    const lTime = Date.parse(local.updatedAt || '') || 0;
     const resolvedUpdatedAt = localAdditionsOrHigherSrs
       ? new Date().toISOString()
       : (rTime >= lTime && remote.updatedAt ? remote.updatedAt : (local.updatedAt || new Date().toISOString()));
@@ -1074,10 +1131,13 @@
     if (!silent) {
       App.showStatusMsg('syncStatusMsg', 'Đẩy dữ liệu lên Cloud Run thành công!', 'ok');
       App.toast('Đã đẩy dữ liệu lên Cloud thành công!', 'success');
+    } else {
+      App.toast('☁️ Đã lưu lên Cloud', 'success');
     }
   }
 
   function applyBackendPullSnapshot(url, pin, remote, pullMode = 'merge') {
+    lastAutoPullSuccessAt = Date.now();
     const remoteUpdatedAt = remote.updatedAt || remote.data?.updatedAt || new Date().toISOString();
     if (pullMode === 'merge') {
       const { data: merged, hadLocalPriority } = App.mergeAppData(App.appData, {
@@ -1151,6 +1211,10 @@
     } finally {
       backendSyncInFlight = false;
       stopLoading();
+      if (pendingAutoSync) {
+        pendingAutoSync = false;
+        App.scheduleAutoSync();
+      }
     }
   };
 
@@ -1205,8 +1269,71 @@
     } finally {
       backendSyncInFlight = false;
       stopLoading();
+      if (pendingAutoSync) {
+        pendingAutoSync = false;
+        App.scheduleAutoSync();
+      }
     }
   };
+
+  App.autoPullFromCloud = async (options = {}) => {
+    if (!App.settings.autoPullOnStart || !App.hasBackendConfig()) return false;
+    if (backendSyncInFlight) return false;
+
+    const respectCooldown = Boolean(options && options.respectCooldown);
+    if (
+      respectCooldown &&
+      lastAutoPullSuccessAt > 0 &&
+      (Date.now() - lastAutoPullSuccessAt) < App.AUTO_PULL_COOLDOWN_MS
+    ) {
+      return false;
+    }
+
+    const cfg = App.getBackendConfig();
+    backendSyncInFlight = true;
+    try {
+      const remote = await fetchBackendSnapshot(cfg.url, cfg.pin);
+      if (!remote.exists || !remote.data) {
+        lastAutoPullSuccessAt = Date.now();
+        return false;
+      }
+
+      const remoteUpdatedAt = remote.updatedAt || remote.data?.updatedAt || new Date().toISOString();
+      const beforeFingerprint = computeAppDataFingerprint(App.appData);
+      const { data: merged, hadLocalPriority } = App.mergeAppData(App.appData, {
+        ...remote.data,
+        updatedAt: remoteUpdatedAt
+      });
+      const afterFingerprint = computeAppDataFingerprint(merged);
+      const hasNewData = beforeFingerprint !== afterFingerprint;
+
+      if (hasNewData) {
+        // Lưu vào localStorage và render lại giao diện, KHÔNG kích hoạt auto-push để tránh vòng lặp đồng bộ
+        App.applyImportedData(merged, { updatedAt: merged.updatedAt });
+      }
+
+      commitBackendSyncSuccess(cfg.url, cfg.pin, hadLocalPriority ? remoteUpdatedAt : merged.updatedAt);
+      lastAutoPullSuccessAt = Date.now();
+
+      if (hasNewData) {
+        App.toast('☁️ Đã cập nhật dữ liệu mới từ Cloud', 'success');
+      }
+      return hasNewData;
+    } catch (err) {
+      console.warn('[Auto-Pull] Không thể tự động kéo dữ liệu từ Cloud:', err?.message || err);
+      return false;
+    } finally {
+      backendSyncInFlight = false;
+      if (pendingAutoSync) {
+        pendingAutoSync = false;
+        App.scheduleAutoSync();
+      }
+    }
+  };
+
+  App.autoPullOnStartup = () => App.autoPullFromCloud({ respectCooldown: false });
+
+  App.autoPullOnVisible = () => App.autoPullFromCloud({ respectCooldown: true });
 
   App.syncWithBackend = async () => {
     const cfg = readBackendInputs(false);
@@ -1296,187 +1423,10 @@
     } finally {
       backendSyncInFlight = false;
       stopLoading();
-    }
-  };
-
-  // ==================== GITHUB GIST SYNC ====================
-  App.createNewGist = async () => {
-    const $ = App.$;
-    const token = $('inputGithubToken').value.trim();
-    if (!token) {
-      App.showStatusMsg('syncStatusMsg', 'Vui lòng nhập GitHub Personal Access Token trước.', 'err');
-      return;
-    }
-    const stopLoading = beginButtonLoading('btnCreateGist', 'Đang tạo...', GIST_SYNC_BTN_IDS);
-    App.showStatusMsg('syncStatusMsg', 'Đang tạo Gist mới...', 'info');
-    try {
-      const res = await fetch('https://api.github.com/gists', {
-        method: 'POST',
-        headers: {
-          'Authorization': `token ${token}`,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          description: 'Deutsch Studio - Das Leben A1 Sync Data',
-          public: false,
-          files: {
-            [App.GIST_FILENAME]: {
-              content: JSON.stringify(App.appData, null, 2)
-            }
-          }
-        })
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || `HTTP ${res.status}`);
+      if (pendingAutoSync) {
+        pendingAutoSync = false;
+        App.scheduleAutoSync();
       }
-      const data = await res.json();
-      $('inputGistId').value = data.id;
-      App.settings.githubToken = token;
-      App.settings.gistId = data.id;
-      App.settings.lastSyncAt = formatLastSyncTime(new Date());
-      App.settings.lastSyncedRemoteAt = App.appData.updatedAt;
-      App.saveSettings();
-      updateLastSyncDisplay();
-      App.showStatusMsg('syncStatusMsg', `Đã tạo Gist thành công! ID: ${data.id}`, 'ok');
-      App.toast('Đã tạo GitHub Gist mới và đẩy dữ liệu lên!', 'success');
-    } catch (err) {
-      App.showStatusMsg('syncStatusMsg', `Lỗi tạo Gist: ${err.message}`, 'err');
-      App.toast(`Lỗi tạo Gist: ${err.message}`, 'error');
-    } finally {
-      stopLoading();
-    }
-  };
-
-  App.pushToGist = async (silent = false) => {
-    const $ = App.$;
-    const token = silent ? App.settings.githubToken : $('inputGithubToken').value.trim();
-    const gistId = silent ? App.settings.gistId : $('inputGistId').value.trim();
-    if (!token || !gistId) {
-      if (!silent) App.showStatusMsg('syncStatusMsg', 'Cần nhập đủ GitHub Token và Gist ID.', 'err');
-      return;
-    }
-    const stopLoading = silent ? () => {} : beginButtonLoading('btnPushGist', 'Đang đẩy...', GIST_SYNC_BTN_IDS);
-    if (!silent) App.showStatusMsg('syncStatusMsg', 'Đang kiểm tra phiên bản trên Gist...', 'info');
-    try {
-      const checkRes = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-        headers: {
-          'Authorization': `token ${token}`,
-          'Accept': 'application/vnd.github+json'
-        }
-      });
-      if (checkRes.ok) {
-        const remoteGist = await checkRes.json();
-        const remoteFile = remoteGist.files?.[App.GIST_FILENAME] || Object.values(remoteGist.files || {})[0];
-        if (remoteFile?.content) {
-          try {
-            const remoteData = JSON.parse(remoteFile.content);
-            const remoteTime = Date.parse(remoteData?.updatedAt || '');
-            const baseSyncTime = Date.parse(App.settings.lastSyncedRemoteAt || '');
-            const localTime = Date.parse(App.appData?.updatedAt || '');
-            const isRemoteNewer = !Number.isNaN(remoteTime) && (
-              !Number.isNaN(baseSyncTime)
-                ? remoteTime > baseSyncTime
-                : (!Number.isNaN(localTime) && remoteTime > localTime)
-            );
-            if (isRemoteNewer) {
-              const ok = confirm('Dữ liệu trên GitHub Gist mới hơn trên máy này. Bạn có chắc muốn ghi đè không?');
-              if (!ok) {
-                if (!silent) App.showStatusMsg('syncStatusMsg', 'Đã hủy Push để tránh ghi đè dữ liệu mới hơn trên Gist.', 'info');
-                else App.toast('Đã hủy tự động đồng bộ vì Gist có dữ liệu mới hơn.', 'warn');
-                return;
-              }
-            }
-          } catch (_) {
-            // Ignore malformed remote JSON
-          }
-        }
-      }
-
-      if (!silent) App.showStatusMsg('syncStatusMsg', 'Đang đẩy dữ liệu lên Gist...', 'info');
-      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-        method: 'PATCH',
-        headers: {
-          'Authorization': `token ${token}`,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          files: {
-            [App.GIST_FILENAME]: {
-              content: JSON.stringify(App.appData, null, 2)
-            }
-          }
-        })
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || `HTTP ${res.status}`);
-      }
-      App.settings.githubToken = token;
-      App.settings.gistId = gistId;
-      App.settings.lastSyncAt = formatLastSyncTime(new Date());
-      App.settings.lastSyncedRemoteAt = App.appData.updatedAt;
-      App.saveSettings();
-      updateLastSyncDisplay();
-      if (!silent) {
-        App.showStatusMsg('syncStatusMsg', 'Đẩy dữ liệu (Push) lên Gist thành công!', 'ok');
-        App.toast('Đã đẩy dữ liệu lên GitHub Gist.', 'success');
-      }
-    } catch (err) {
-      if (!silent) {
-        App.showStatusMsg('syncStatusMsg', `Lỗi Push: ${err.message}`, 'err');
-        App.toast(`Lỗi đẩy lên Gist: ${err.message}`, 'error');
-      } else {
-        App.toast(`Tự động đồng bộ thất bại: ${err.message}`, 'error');
-      }
-    } finally {
-      stopLoading();
-    }
-  };
-
-  App.pullFromGist = async () => {
-    const $ = App.$;
-    const token = $('inputGithubToken').value.trim();
-    const gistId = $('inputGistId').value.trim();
-    if (!token || !gistId) {
-      App.showStatusMsg('syncStatusMsg', 'Cần nhập đủ GitHub Token và Gist ID.', 'err');
-      return;
-    }
-    const stopLoading = beginButtonLoading('btnPullGist', 'Đang kéo...', GIST_SYNC_BTN_IDS);
-    App.showStatusMsg('syncStatusMsg', 'Đang kéo dữ liệu từ Gist về...', 'info');
-    try {
-      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-        headers: {
-          'Authorization': `token ${token}`,
-          'Accept': 'application/vnd.github+json'
-        }
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || `HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      const file = data.files?.[App.GIST_FILENAME] || Object.values(data.files || {})[0];
-      if (!file || !file.content) {
-        throw new Error('Không tìm thấy file dữ liệu trong Gist.');
-      }
-      const imported = JSON.parse(file.content);
-      App.applyImportedData(imported);
-      App.settings.githubToken = token;
-      App.settings.gistId = gistId;
-      App.settings.lastSyncAt = formatLastSyncTime(new Date());
-      App.settings.lastSyncedRemoteAt = App.appData.updatedAt;
-      App.saveSettings();
-      updateLastSyncDisplay();
-      App.showStatusMsg('syncStatusMsg', 'Kéo dữ liệu (Pull) từ Gist thành công!', 'ok');
-      App.toast('Đã cập nhật dữ liệu từ GitHub Gist!', 'success');
-    } catch (err) {
-      App.showStatusMsg('syncStatusMsg', `Lỗi Pull: ${err.message}`, 'err');
-      App.toast(`Lỗi kéo từ Gist: ${err.message}`, 'error');
-    } finally {
-      stopLoading();
     }
   };
 
@@ -1584,16 +1534,12 @@
       radio.checked = radio.value === savedPullMode;
     });
 
-    if ($('inputGithubToken')) $('inputGithubToken').value = App.settings.githubToken || '';
-    if ($('inputGistId')) $('inputGistId').value = App.settings.gistId || '';
+    if ($('toggleAutoPullOnStart')) $('toggleAutoPullOnStart').checked = Boolean(App.settings.autoPullOnStart);
     if ($('toggleAutoSync')) $('toggleAutoSync').checked = Boolean(App.settings.autoSync);
     if ($('syncStatusMsg')) $('syncStatusMsg').classList.add('hidden');
 
     updateLastSyncDisplay();
     App.updateBackendConnectionCard();
-
-    const defaultTab = (!App.hasBackendConfig() && App.settings.githubToken && App.settings.gistId) ? 'gist' : 'cloudrun';
-    App.switchSyncTab(defaultTab);
     App.openModal('modalSync');
   };
 
@@ -1638,11 +1584,6 @@
       e.target.value = '';
     });
 
-    // Sync Modal Tabs (Cloud Run vs GitHub Gist)
-    document.querySelectorAll('#syncModeTabs [data-sync-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => App.switchSyncTab(btn.dataset.syncTab));
-    });
-
     // Toggle Backend PIN visibility
     on('btnToggleBackendPin', 'click', () => {
       const pinInput = $('inputBackendPin');
@@ -1658,7 +1599,7 @@
       if (eyeClosed) eyeClosed.classList.toggle('hidden', !show);
     });
 
-    // Sync Modal (Cloud Run + GitHub Gist)
+    // Sync Modal (Cloud Run)
     on('btnOpenSyncModal', 'click', App.openSyncModal);
     on('btnSaveSyncConfig', 'click', () => {
       const backendUrl = App.normalizeBackendUrl($('inputBackendUrl')?.value);
@@ -1672,7 +1613,7 @@
       if (backendUrl && !backendPin) {
         App.toast('Đã lưu URL Backend. Hãy nhập thêm Mã PIN cá nhân để kích hoạt đồng bộ & proxy AI.', 'warn');
       } else {
-        App.toast('Đã lưu cấu hình đồng bộ.', 'success');
+        App.toast('Đã lưu cấu hình đồng bộ Cloud Run.', 'success');
       }
       if (App.normalizeBackendUrl(App.settings.backendUrl) !== backendUrl) {
         App.settings.lastBackendSyncedAt = '';
@@ -1680,8 +1621,7 @@
       App.settings.backendUrl = backendUrl;
       App.settings.backendPin = backendPin;
       App.settings.pullMergeMode = App.getSelectedPullMode();
-      App.settings.githubToken = String($('inputGithubToken')?.value || '').trim();
-      App.settings.gistId = String($('inputGistId')?.value || '').trim();
+      App.settings.autoPullOnStart = Boolean($('toggleAutoPullOnStart')?.checked);
       App.settings.autoSync = Boolean($('toggleAutoSync')?.checked);
       App.saveSettings();
       App.closeModal('modalSync');
@@ -1689,8 +1629,5 @@
     on('btnSyncBackend', 'click', () => App.syncWithBackend());
     on('btnPushBackend', 'click', () => App.pushToBackend(false));
     on('btnPullBackend', 'click', () => App.pullFromBackend());
-    on('btnCreateGist', 'click', () => App.createNewGist());
-    on('btnPushGist', 'click', () => App.pushToGist(false));
-    on('btnPullGist', 'click', () => App.pullFromGist());
   };
 })();

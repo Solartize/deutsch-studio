@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <!-- TOP HEADER -->
@@ -44,12 +44,7 @@
       <div class="header-actions">
         <span class="streak-pill" id="headerStreakBadge" title="Chuỗi ngày học liên tiếp">🔥 0 ngày</span>
 
-        <button id="btnOpenApiModal" class="btn btn-ghost btn-sm" title="Cài đặt AI Provider & API Key">
-          <span class="status-dot" id="apiStatusDot"></span>
-          <span class="btn-label">API Key</span>
-        </button>
-
-        <button id="btnOpenSyncModal" class="btn btn-ghost btn-sm" title="Đồng bộ Cloud Run / GitHub Gist">
+        <button id="btnOpenSyncModal" class="btn btn-ghost btn-sm" title="Đồng bộ dữ liệu &amp; Cloud Run">
           <span class="status-dot" id="syncStatusDot"></span>
           <span class="btn-label">Đồng bộ</span>
         </button>
@@ -945,73 +940,14 @@
 
   <!-- ==================== MODALS ==================== -->
 
-  <!-- 1. API KEY MODAL (GOOGLE AI STUDIO + OPENROUTER FALLBACK) -->
-  <div class="modal-backdrop hidden" id="modalApi">
-    <div class="modal">
-      <div class="modal-header">
-        <h3>🔑 Cài đặt AI Provider &amp; API Key</h3>
-        <button type="button" class="modal-close" data-close-modal="modalApi">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="muted">Hỗ trợ <strong>Google AI Studio (Gemini)</strong> làm nguồn chính và tự động dự phòng (fallback) 2 chiều với <strong>OpenRouter</strong>. Toàn bộ Key được lưu cục bộ trong <code>localStorage</code>.</p>
-        <div id="backendProxyBanner" class="backend-proxy-banner">
-          <div class="backend-proxy-banner-text">
-            <strong>☁️ Cloud Run Proxy:</strong>
-            <span id="backendProxyBannerText">Mẹo: Nhập URL Backend (Cloud Run) và Mã PIN cá nhân trong mục Đồng bộ để gọi Gemini qua proxy mà không cần lưu API Key trên trình duyệt.</span>
-          </div>
-          <button type="button" class="btn btn-secondary btn-xs" id="btnGoToBackendSync">Cấu hình Backend</button>
-        </div>
-        <div class="form-group">
-          <label for="selectAiProvider">Nguồn AI ưu tiên (Primary Provider)</label>
-          <select id="selectAiProvider">
-            <option value="gemini">Google AI Studio (Gemini 3.5 / 3.8 — Nhanh &amp; Chuẩn xác)</option>
-            <option value="openrouter">OpenRouter (Chuỗi model miễn phí)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="inputGeminiKey">Google AI Studio (Gemini) API Key</label>
-          <input type="password" id="inputGeminiKey" placeholder="AIzaSy..." autocomplete="off" />
-        </div>
-        <div class="form-group">
-          <label for="inputOpenRouterKey">OpenRouter API Key (Dự phòng / Tùy chọn)</label>
-          <input type="password" id="inputOpenRouterKey" placeholder="sk-or-v1-..." autocomplete="off" />
-        </div>
-        <div class="model-chain-box">
-          <div class="model-chain-title">⚡ Phân luồng Model &amp; Tự động dự phòng (Fallback 2 chiều):</div>
-          <ol class="model-chain-list">
-            <li><strong>Ưu tiên Cloud Run Proxy (nếu đã cấu hình):</strong> Gọi <code>POST {URL}/api/gemini</code> kèm header <code>x-app-pin</code>; nếu lỗi hoặc chưa nhập sẽ tự động fallback về các API Key bên dưới.</li>
-            <li><strong>Tốc độ nhanh &amp; Chấm phát âm:</strong> <code>gemini-3.5-flash-lite</code> (điền nhanh, trích xuất đoạn văn, tạo câu hỏi, nghe &amp; chấm phát âm trực tiếp)</li>
-            <li><strong>Chấm lỗi &amp; hội thoại:</strong> <code>gemini-3.8-flash</code> (AI chấm &amp; sửa lỗi câu dịch, tạo &amp; phân tích hội thoại Roleplay)</li>
-            <li><strong>Fallback OpenRouter:</strong> <code>openrouter/free</code> → <code>mistral-small-3.1-24b:free</code> → <code>llama-3.3-70b:free</code> (nếu ưu tiên OpenRouter mà lỗi 429 hoặc quá 6s sẽ tự chuyển sang Gemini)</li>
-          </ol>
-        </div>
-        <div id="apiTestStatus" class="status-msg hidden"></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-danger-ghost" id="btnClearApiKey">Xóa Key</button>
-        <div class="modal-footer-right">
-          <button type="button" class="btn btn-secondary" id="btnTestApiKey">Kiểm tra kết nối</button>
-          <button type="button" class="btn btn-primary" id="btnSaveApiKey">Lưu API Key</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 2. SYNC MODAL (CLOUD RUN BACKEND + GITHUB GIST) -->
+  <!-- 1. SYNC MODAL (CLOUD RUN BACKEND) -->
   <div class="modal-backdrop hidden" id="modalSync">
     <div class="modal modal-sync">
       <div class="modal-header">
-        <h3>☁️ Đồng bộ dữ liệu</h3>
+        <h3>☁️ Đồng bộ dữ liệu (Cloud Run)</h3>
         <button type="button" class="modal-close" data-close-modal="modalSync" aria-label="Đóng">&times;</button>
       </div>
       <div class="modal-body">
-        <!-- 2-Tab Switcher -->
-        <div class="segmented sync-mode-tabs" id="syncModeTabs" role="tablist">
-          <button type="button" class="seg-btn active" data-sync-tab="cloudrun" role="tab" aria-selected="true">☁️ Cloud Run (Cá nhân)</button>
-          <button type="button" class="seg-btn" data-sync-tab="gist" role="tab" aria-selected="false">🐙 GitHub Gist</button>
-        </div>
-
-        <!-- TAB 1: CLOUD RUN (PERSONAL BACKEND) -->
         <div id="syncPaneCloudRun" class="sync-pane">
           <div id="backendConnectionCard" class="sync-connected-card hidden">
             <div class="sync-connected-top">
@@ -1021,7 +957,7 @@
             </div>
             <div class="sync-connected-meta">
               <span id="backendConnectedHost" class="sync-connected-host"></span>
-              <span class="sync-connected-sub">Ưu tiên gọi Gemini AI qua proxy</span>
+              <span class="sync-connected-sub">Đồng bộ dữ liệu &amp; gọi Gemini AI qua proxy</span>
             </div>
           </div>
 
@@ -1078,31 +1014,13 @@
           </div>
         </div>
 
-        <!-- TAB 2: GITHUB GIST -->
-        <div id="syncPaneGist" class="sync-pane hidden">
-          <div class="sync-section">
-            <p class="muted small">Đồng bộ từ vựng, tiến độ học, bảng động từ và ngữ pháp qua GitHub Gist bí mật.</p>
-            <div class="form-group">
-              <label for="inputGithubToken">GitHub Personal Access Token (quyền <code>gist</code>)</label>
-              <input type="password" id="inputGithubToken" placeholder="ghp_... hoặc github_pat_..." autocomplete="off" />
-            </div>
-            <div class="form-group">
-              <label for="inputGistId">Gist ID (để trống nếu muốn tạo mới)</label>
-              <div class="input-inline">
-                <input type="text" id="inputGistId" placeholder="VD: a1b2c3d4e5f6..." />
-                <button type="button" class="btn btn-secondary btn-sm" id="btnCreateGist">✨ Tạo Gist mới</button>
-              </div>
-            </div>
-            <div class="sync-action-row">
-              <button type="button" class="btn btn-secondary btn-sm" id="btnPullGist">⬇️ Kéo về (Pull)</button>
-              <button type="button" class="btn btn-primary btn-sm" id="btnPushGist">⬆️ Đẩy lên (Push)</button>
-            </div>
-          </div>
-        </div>
-
         <label class="switch-label sync-toggle">
-          <input type="checkbox" id="toggleAutoSync" />
-          <span>Tự động đẩy lên khi thêm/sửa dữ liệu</span>
+          <input type="checkbox" id="toggleAutoPullOnStart" checked />
+          <span>Tự động kéo &amp; gộp dữ liệu khi mở web</span>
+        </label>
+        <label class="switch-label sync-toggle">
+          <input type="checkbox" id="toggleAutoSync" checked />
+          <span>Tự động đẩy lên Cloud khi thêm/sửa dữ liệu</span>
         </label>
         <div id="syncStatusMsg" class="status-msg hidden"></div>
         <p class="muted small" id="lastSyncInfo">Đồng bộ lần cuối: Chưa đồng bộ</p>
@@ -1267,14 +1185,14 @@
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="data.js?v=7"></script>
-  <script src="js/storage.js?v=7"></script>
-  <script src="js/ai.js?v=7"></script>
-  <script src="js/vocab.js?v=7"></script>
-  <script src="js/review.js?v=7"></script>
-  <script src="js/tables.js?v=7"></script>
-  <script src="js/grammar.js?v=7"></script>
-  <script src="js/practice_ai.js?v=7"></script>
-  <script src="js/main.js?v=7"></script>
+  <script src="data.js?v=10"></script>
+  <script src="js/storage.js?v=10"></script>
+  <script src="js/ai.js?v=10"></script>
+  <script src="js/vocab.js?v=10"></script>
+  <script src="js/review.js?v=10"></script>
+  <script src="js/tables.js?v=10"></script>
+  <script src="js/grammar.js?v=10"></script>
+  <script src="js/practice_ai.js?v=10"></script>
+  <script src="js/main.js?v=10"></script>
 </body>
 </html>

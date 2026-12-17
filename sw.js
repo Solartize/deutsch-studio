@@ -2,25 +2,25 @@
  * Deutsch Studio - Das Leben A1-A2
  * Service Worker (PWA Offline Support)
  * - Static assets: Stale-While-Revalidate
- * - OpenRouter API & GitHub Gist API: Network-First
+ * - Cloud Run API (/api/*): Network-Only (bypass cache)
  */
 
-const CACHE_NAME = 'deutsch-studio-static-v7';
+const CACHE_NAME = 'deutsch-studio-static-v10';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './style.css?v=7',
-  './data.js?v=7',
+  './style.css?v=10',
+  './data.js?v=10',
   './manifest.json',
   './icon.svg',
-  './js/storage.js?v=7',
-  './js/ai.js?v=7',
-  './js/vocab.js?v=7',
-  './js/review.js?v=7',
-  './js/tables.js?v=7',
-  './js/grammar.js?v=7',
-  './js/practice_ai.js?v=7',
-  './js/main.js?v=7'
+  './js/storage.js?v=10',
+  './js/ai.js?v=10',
+  './js/vocab.js?v=10',
+  './js/review.js?v=10',
+  './js/tables.js?v=10',
+  './js/grammar.js?v=10',
+  './js/practice_ai.js?v=10',
+  './js/main.js?v=10'
 ];
 
 self.addEventListener('install', (event) => {
@@ -47,11 +47,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Bypass SW caching for Gemini API, OpenRouter API, GitHub Gist API, Cloud Run /api/*, and non-GET requests
+  // Bypass SW caching for Cloud Run /api/* and non-GET requests
   const isApiHost =
-    url.hostname.includes('generativelanguage.googleapis.com') ||
-    url.hostname.includes('openrouter.ai') ||
-    url.hostname.includes('api.github.com') ||
     url.hostname.endsWith('.run.app') ||
     url.pathname.startsWith('/api/');
 
