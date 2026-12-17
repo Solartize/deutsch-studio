@@ -265,14 +265,16 @@
 
   App.VALID_LEVELS = ['A1', 'A2', 'B1', 'B2'];
 
-  App.normalizeLevel = (level, fallback = 'A1') => {
-    const up = String(level || '').trim().toUpperCase();
+  App.normalizeLevel = (level, fallback = '') => {
+    if (level === undefined || level === null) return fallback;
+    const up = String(level).trim().toUpperCase();
+    if (!up) return '';
     return App.VALID_LEVELS.includes(up) ? up : fallback;
   };
 
   App.getLevelColorClass = (level) => {
-    const lvl = App.normalizeLevel(level);
-    return `tag-level-${lvl.toLowerCase()}`;
+    const lvl = App.normalizeLevel(level, '');
+    return lvl ? `tag-level-${lvl.toLowerCase()}` : '';
   };
 
   App.createVocabEntry = (raw) => {
@@ -285,6 +287,9 @@
     } else if (status === 'scheduled') {
       srsLevel = 1;
     }
+    const topic = raw.topic === undefined || raw.topic === null ? '' : String(raw.topic).trim();
+    const einheit = raw.einheit === undefined || raw.einheit === null ? 'Einheit 4' : String(raw.einheit).trim();
+    const level = raw.level === undefined || raw.level === null ? 'A1' : App.normalizeLevel(raw.level, '');
     return {
       id: raw.id || App.uid('v'),
       article: raw.article ?? '',
@@ -292,9 +297,9 @@
       plural: (raw.plural || '').trim(),
       meaning: (raw.meaning || '').trim(),
       type: raw.type || 'Danh từ',
-      topic: raw.topic || App.appData.topics[0] || 'Essen & Trinken',
-      einheit: raw.einheit || 'Einheit 4',
-      level: App.normalizeLevel(raw.level, 'A1'),
+      topic,
+      einheit,
+      level,
       note: (raw.note || '').trim(),
       status,
       srsLevel,
@@ -1462,8 +1467,10 @@
     App.appData.vocab.forEach((v, i) => {
       const art = v.article && v.article !== 'Plural' ? `${v.article} ` : '';
       const pl = v.plural && v.plural !== '-' ? ` (${v.plural})` : '';
-      const lvl = App.normalizeLevel(v.level, 'A1');
-      lines.push(`${i + 1}. ${art}${v.word}${pl} — ${v.meaning} [${v.type} | ${v.topic} | ${v.einheit} | ${lvl}]${v.note ? ' | Mẹo: ' + v.note : ''}`);
+      const lvl = App.normalizeLevel(v.level, '');
+      const metaParts = [v.type, v.topic, v.einheit, lvl].filter(Boolean);
+      const metaStr = metaParts.length ? ` [${metaParts.join(' | ')}]` : '';
+      lines.push(`${i + 1}. ${art}${v.word}${pl} — ${v.meaning}${metaStr}${v.note ? ' | Mẹo: ' + v.note : ''}`);
     });
     lines.push('', `2. KHO NGỮ PHÁP (${App.appData.grammar.length} cấu trúc)`, '----------------------------------------');
     App.appData.grammar.forEach((g, i) => {

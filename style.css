@@ -679,6 +679,51 @@ input:focus, select:focus, textarea:focus {
   gap: 12px;
 }
 
+.vocab-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.vocab-load-more-wrap .btn {
+  min-width: 240px;
+}
+
+.input-clear-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-clear-wrap input {
+  padding-right: 34px;
+}
+
+.btn-input-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.btn-input-clear:hover {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
 .vocab-card {
   background: var(--bg);
   border: 1px solid var(--border);
@@ -2668,13 +2713,25 @@ input:focus, select:focus, textarea:focus {
     flex-direction: column;
     align-items: stretch;
   }
-  .bulk-assign-group {
+  .bulk-bar-left,
+  .bulk-bar-actions {
     width: 100%;
+    min-width: 0;
+  }
+  .bulk-assign-group {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
   }
   .bulk-assign-group input,
   .bulk-assign-group select {
-    flex: 1;
-    max-width: none;
+    flex: 1 1 120px;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .vocab-load-more-wrap .btn {
+    width: 100%;
     min-width: 0;
   }
   .stats-row {

@@ -10,6 +10,8 @@
 
   const App = (window.DeutschApp = window.DeutschApp || {});
 
+  const VOCAB_PAGE_SIZE = 20;
+  let vocabVisibleCount = VOCAB_PAGE_SIZE;
   let bulkParsedItems = [];
   let bulkLastParsedRaw = '';
   let passageParsedItems = [];
@@ -39,23 +41,31 @@
 
     const passageSel = $('passageTopic');
     if (passageSel) {
+      const hadOptions = passageSel.options.length > 0;
       const prev = passageSel.value;
-      passageSel.innerHTML = App.appData.topics.map((t) => `<option value="${App.escapeHtml(t)}">${App.escapeHtml(t)}</option>`).join('');
-      if (prev && App.appData.topics.includes(prev)) passageSel.value = prev;
+      passageSel.innerHTML = `<option value="">— Không chọn —</option>` +
+        App.appData.topics.map((t) => `<option value="${App.escapeHtml(t)}">${App.escapeHtml(t)}</option>`).join('');
+      if (hadOptions && prev === '') {
+        passageSel.value = '';
+      } else if (prev && App.appData.topics.includes(prev)) {
+        passageSel.value = prev;
+      } else if (App.appData.topics.length) {
+        passageSel.value = App.appData.topics[0];
+      }
     }
 
     const filterSel = $('filterVocabTopic');
     const prevFilter = filterSel.value;
-    filterSel.innerHTML = `<option value="">Tất cả chủ đề</option>` +
+    filterSel.innerHTML = `<option value="">Tất cả chủ đề</option><option value="__EMPTY__">Chưa có chủ đề</option>` +
       App.appData.topics.map((t) => `<option value="${App.escapeHtml(t)}">${App.escapeHtml(t)}</option>`).join('');
-    if (prevFilter && App.appData.topics.includes(prevFilter)) filterSel.value = prevFilter;
+    if (prevFilter === '__EMPTY__' || (prevFilter && App.appData.topics.includes(prevFilter))) filterSel.value = prevFilter;
 
     const reviewTopicSel = $('reviewTopicFilter');
     if (reviewTopicSel) {
       const prevReviewTopic = reviewTopicSel.value;
-      reviewTopicSel.innerHTML = `<option value="">Mọi chủ đề</option>` +
+      reviewTopicSel.innerHTML = `<option value="">Mọi chủ đề</option><option value="__EMPTY__">Chưa có chủ đề</option>` +
         App.appData.topics.map((t) => `<option value="${App.escapeHtml(t)}">${App.escapeHtml(t)}</option>`).join('');
-      if (prevReviewTopic && App.appData.topics.includes(prevReviewTopic)) {
+      if (prevReviewTopic === '__EMPTY__' || (prevReviewTopic && App.appData.topics.includes(prevReviewTopic))) {
         reviewTopicSel.value = prevReviewTopic;
       }
     }
@@ -84,9 +94,22 @@
         if (!hay.includes(q)) return false;
       }
       if (fType && v.type !== fType) return false;
-      if (fTopic && v.topic !== fTopic) return false;
-      if (fEinheit && v.einheit !== fEinheit) return false;
-      if (fLevel && App.normalizeLevel(v.level, 'A1') !== fLevel) return false;
+      if (fTopic === '__EMPTY__') {
+        if (v.topic) return false;
+      } else if (fTopic && v.topic !== fTopic) {
+        return false;
+      }
+      if (fEinheit === '__EMPTY__') {
+        if (v.einheit) return false;
+      } else if (fEinheit && v.einheit !== fEinheit) {
+        return false;
+      }
+      const vLevel = App.normalizeLevel(v.level, '');
+      if (fLevel === '__EMPTY__') {
+        if (vLevel) return false;
+      } else if (fLevel && vLevel !== fLevel) {
+        return false;
+      }
       if (fStatus === 'new' && v.status !== 'new') return false;
       if (fStatus === 'mastered' && v.status !== 'mastered') return false;
       if (fStatus === 'wrong' && !(v.wrongCount > 0)) return false;
@@ -98,20 +121,36 @@
     syncVocabSelectionUi();
 
     const listEl = $('vocabList');
+    const loadMoreWrap = $('vocabLoadMoreWrap');
+    const btnLoadMore = $('btnVocabLoadMore');
     if (!filtered.length) {
       listEl.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Không có từ vựng nào khớp bộ lọc. Hãy thêm từ mới hoặc bấm <strong>Nạp gói mẫu A1</strong>!</div>`;
+      if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
       return;
     }
 
-    listEl.innerHTML = filtered.map((v) => {
+    const visibleItems = filtered.slice(0, vocabVisibleCount);
+    if (loadMoreWrap && btnLoadMore) {
+      if (filtered.length > visibleItems.length) {
+        const remaining = filtered.length - visibleItems.length;
+        const nextStep = Math.min(VOCAB_PAGE_SIZE, remaining);
+        btnLoadMore.textContent = `Xem thêm ${nextStep} từ (đang hiện ${visibleItems.length} / ${filtered.length} từ)`;
+        loadMoreWrap.classList.remove('hidden');
+      } else {
+        loadMoreWrap.classList.add('hidden');
+      }
+    }
+
+    listEl.innerHTML = visibleItems.map((v) => {
       const ac = App.articleClass(v.article);
       const artBadge = v.article ? `<span class="art-pill art-${ac}">${App.escapeHtml(v.article)}</span>` : '';
       const speakPhrase = (v.article && v.article !== 'Plural' ? `${v.article} ` : '') + v.word;
       const isSelected = selectedVocabIds.has(v.id);
       const typeCls = App.getWordTypeClass(v.type);
-      const topicCls = App.getTopicColorClass(v.topic);
-      const level = App.normalizeLevel(v.level, 'A1');
-      const levelCls = App.getLevelColorClass(level);
+      const topicHtml = v.topic ? `<span class="meta-tag ${App.getTopicColorClass(v.topic)}">${App.escapeHtml(v.topic)}</span>` : '';
+      const einheitHtml = v.einheit ? `<span class="tag-einheit">${App.escapeHtml(v.einheit)}</span>` : '';
+      const level = App.normalizeLevel(v.level, '');
+      const levelHtml = level ? `<span class="meta-tag ${App.getLevelColorClass(level)}">${App.escapeHtml(level)}</span>` : '';
       return `
         <article class="vocab-card border-${ac} ${v.status === 'mastered' ? 'is-mastered' : ''} ${isSelected ? 'is-selected' : ''}" data-vocab-card="${v.id}">
           <div class="vocab-card-top">
@@ -130,9 +169,9 @@
           <div class="vocab-meaning">${App.escapeHtml(v.meaning)}</div>
           <div class="vocab-meta">
             <span class="meta-tag ${typeCls}">${App.escapeHtml(v.type)}</span>
-            <span class="meta-tag ${topicCls}">${App.escapeHtml(v.topic)}</span>
-            <span class="tag-einheit">${App.escapeHtml(v.einheit)}</span>
-            <span class="meta-tag ${levelCls}">${App.escapeHtml(level)}</span>
+            ${topicHtml}
+            ${einheitHtml}
+            ${levelHtml}
             ${v.wrongCount > 0 ? `<span class="meta-tag tag-wrong">Sai ${v.wrongCount} lần</span>` : ''}
             ${v.hard ? `<span class="meta-tag tag-hard">★ Khó nhớ</span>` : ''}
             ${v.status === 'scheduled' && v.srsLevel > 0 ? `<span class="meta-tag tag-srs">SRS Chặng ${v.srsLevel}/4</span>` : ''}
@@ -177,8 +216,8 @@
     $('vocabMeaning').value = v.meaning;
     $('vocabType').value = v.type || 'Danh từ';
     $('vocabTopic').value = v.topic || '';
-    $('vocabEinheit').value = v.einheit || 'Einheit 4';
-    if ($('vocabLevel')) $('vocabLevel').value = App.normalizeLevel(v.level, 'A1');
+    $('vocabEinheit').value = v.einheit ?? '';
+    if ($('vocabLevel')) $('vocabLevel').value = App.normalizeLevel(v.level, '');
     $('vocabNote').value = v.note || '';
     $('vocabFormTitle').textContent = `Đang sửa từ: ${v.word}`;
     $('btnSaveVocab').textContent = '💾 Cập nhật từ';
@@ -406,11 +445,20 @@ Trả về JSON duy nhất với các khóa:
       }
     });
 
+    // Quick clear topic button in Vocab Form
+    const btnClearTopic = $('btnClearVocabTopic');
+    if (btnClearTopic) {
+      btnClearTopic.addEventListener('click', () => {
+        $('vocabTopic').value = '';
+        $('vocabTopic').focus();
+      });
+    }
+
     // Vocab Form submit
     $('vocabForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const editId = $('vocabEditId').value;
-      const typedTopic = $('vocabTopic').value.trim() || App.appData.topics[0] || 'Essen & Trinken';
+      const typedTopic = $('vocabTopic').value.trim();
       const payload = {
         article: $('vocabArticle').value,
         word: $('vocabWord').value.trim(),
@@ -419,7 +467,7 @@ Trả về JSON duy nhất với các khóa:
         type: $('vocabType').value,
         topic: typedTopic,
         einheit: $('vocabEinheit').value,
-        level: App.normalizeLevel($('vocabLevel') ? $('vocabLevel').value : 'A1', 'A1'),
+        level: App.normalizeLevel($('vocabLevel') ? $('vocabLevel').value : '', ''),
         note: $('vocabNote').value.trim()
       };
       if (!payload.word || !payload.meaning) return;
@@ -456,11 +504,23 @@ Trả về JSON duy nhất với các khóa:
     $('btnAiQuickFillVocab').addEventListener('click', App.aiQuickFillVocab);
     $('btnLoadSampleVocab').addEventListener('click', App.loadSampleVocab);
 
-    // Vocab Filters
-    $('vocabSearch').addEventListener('input', App.renderVocabTab);
+    // Vocab Filters (reset pagination on any filter/search change)
+    const resetPaginationAndRender = () => {
+      vocabVisibleCount = VOCAB_PAGE_SIZE;
+      App.renderVocabTab();
+    };
+    $('vocabSearch').addEventListener('input', resetPaginationAndRender);
     ['filterVocabType', 'filterVocabTopic', 'filterVocabEinheit', 'filterVocabLevel', 'filterVocabStatus'].forEach((id) => {
-      if ($(id)) $(id).addEventListener('change', App.renderVocabTab);
+      if ($(id)) $(id).addEventListener('change', resetPaginationAndRender);
     });
+
+    const btnLoadMore = $('btnVocabLoadMore');
+    if (btnLoadMore) {
+      btnLoadMore.addEventListener('click', () => {
+        vocabVisibleCount += VOCAB_PAGE_SIZE;
+        App.renderVocabTab();
+      });
+    }
 
     // Vocab List Delegation
     $('vocabList').addEventListener('change', (e) => {
@@ -510,6 +570,24 @@ Trả về JSON duy nhất với các khóa:
       }
     });
 
+    const btnBulkClearTopic = $('btnBulkClearTopic');
+    if (btnBulkClearTopic) {
+      btnBulkClearTopic.addEventListener('click', () => {
+        let updated = 0;
+        App.appData.vocab.forEach((v) => {
+          if (selectedVocabIds.has(v.id)) {
+            v.topic = '';
+            updated++;
+          }
+        });
+        if (updated) {
+          App.saveData();
+          App.renderVocabTab();
+          App.toast(`Đã bỏ chủ đề cho ${updated} từ!`, 'success');
+        }
+      });
+    }
+
     $('btnBulkAssignVocabEinheit').addEventListener('click', () => {
       const einheit = $('bulkAssignVocabEinheit').value;
       let updated = 0;
@@ -522,14 +600,14 @@ Trả về JSON duy nhất với các khóa:
       if (updated) {
         App.saveData();
         App.renderVocabTab();
-        App.toast(`Đã gán ${einheit} cho ${updated} từ!`, 'success');
+        App.toast(einheit ? `Đã gán ${einheit} cho ${updated} từ!` : `Đã bỏ gán Einheit cho ${updated} từ!`, 'success');
       }
     });
 
     const btnBulkLevel = $('btnBulkAssignVocabLevel');
     if (btnBulkLevel) {
       btnBulkLevel.addEventListener('click', () => {
-        const level = App.normalizeLevel($('bulkAssignVocabLevel').value, 'A1');
+        const level = App.normalizeLevel($('bulkAssignVocabLevel').value, '');
         let updated = 0;
         App.appData.vocab.forEach((v) => {
           if (selectedVocabIds.has(v.id)) {
@@ -540,7 +618,7 @@ Trả về JSON duy nhất với các khóa:
         if (updated) {
           App.saveData();
           App.renderVocabTab();
-          App.toast(`Đã gán cấp độ ${level} cho ${updated} từ!`, 'success');
+          App.toast(level ? `Đã gán cấp độ ${level} cho ${updated} từ!` : `Đã bỏ gán cấp độ cho ${updated} từ!`, 'success');
         }
       });
     }
@@ -749,7 +827,7 @@ Trả về mảng JSON với cùng các phần tử và khóa:
       indicesToAdd.forEach((idx) => {
         const it = bulkParsedItems[idx];
         if (!it || !it.valid) return;
-        const topic = it.topic || App.appData.topics[0] || 'Essen & Trinken';
+        const topic = it.topic || '';
         if (topic && !App.appData.topics.includes(topic)) {
           App.appData.topics.push(topic);
         }
@@ -760,8 +838,8 @@ Trả về mảng JSON với cùng các phần tử và khóa:
           meaning: it.meaning,
           type: it.type || 'Danh từ',
           topic,
-          einheit: it.einheit || 'Einheit 4',
-          level: it.level || 'A1'
+          einheit: it.einheit || '',
+          level: it.level || ''
         }));
         count++;
       });
@@ -795,7 +873,7 @@ Trả về mảng JSON với cùng các phần tử và khóa:
         App.toast('Hãy dán đoạn hội thoại hoặc bài đọc tiếng Đức trước.', 'warn');
         return;
       }
-      const selectedLevel = App.normalizeLevel($('passageLevel') ? $('passageLevel').value : 'A1', 'A1');
+      const selectedLevel = App.normalizeLevel($('passageLevel') ? $('passageLevel').value : '', '') || 'A1-A2';
       const btn = $('btnAiExtractPassage');
       btn.disabled = true;
       btn.textContent = '⏳ AI đang trích xuất...';
@@ -849,7 +927,7 @@ Trả về mảng JSON:
     $('btnConfirmPassageAdd').addEventListener('click', () => {
       const topic = $('passageTopic').value;
       const einheit = $('passageEinheit').value;
-      const level = App.normalizeLevel($('passageLevel') ? $('passageLevel').value : 'A1', 'A1');
+      const level = App.normalizeLevel($('passageLevel') ? $('passageLevel').value : '', '');
       let count = 0;
       $('passagePreviewArea').querySelectorAll('input[type="checkbox"]:checked').forEach((cb) => {
         const it = passageParsedItems[Number(cb.dataset.passIdx)];

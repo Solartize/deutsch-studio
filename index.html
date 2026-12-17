@@ -174,13 +174,17 @@
           <!-- ROW 2: 4 EQUAL COLUMNS -->
           <div class="form-group">
             <label for="vocabTopic">Chủ đề</label>
-            <input type="text" id="vocabTopic" list="topicDatalist" placeholder="VD: Essen &amp; Trinken..." autocomplete="off" />
+            <div class="input-clear-wrap">
+              <input type="text" id="vocabTopic" list="topicDatalist" placeholder="VD: Essen &amp; Trinken..." autocomplete="off" />
+              <button type="button" class="btn-input-clear" id="btnClearVocabTopic" title="Xóa chủ đề" aria-label="Xóa chủ đề">✕</button>
+            </div>
             <datalist id="topicDatalist"></datalist>
           </div>
 
           <div class="form-group">
             <label for="vocabEinheit">Einheit</label>
             <select id="vocabEinheit">
+              <option value="">— Không chọn —</option>
               <option value="Einheit 1">Einheit 1</option>
               <option value="Einheit 2">Einheit 2</option>
               <option value="Einheit 3">Einheit 3</option>
@@ -203,6 +207,7 @@
           <div class="form-group">
             <label for="vocabLevel">Cấp độ</label>
             <select id="vocabLevel">
+              <option value="">— Không chọn —</option>
               <option value="A1" selected>A1</option>
               <option value="A2">A2</option>
               <option value="B1">B1</option>
@@ -254,6 +259,7 @@
           </select>
           <select id="filterVocabEinheit">
             <option value="">Tất cả Einheit</option>
+            <option value="__EMPTY__">Chưa gán (Trống)</option>
             <option value="Einheit 1">Einheit 1</option>
             <option value="Einheit 2">Einheit 2</option>
             <option value="Einheit 3">Einheit 3</option>
@@ -273,6 +279,7 @@
           </select>
           <select id="filterVocabLevel">
             <option value="">Tất cả cấp độ</option>
+            <option value="__EMPTY__">Chưa gán (Trống)</option>
             <option value="A1">A1</option>
             <option value="A2">A2</option>
             <option value="B1">B1</option>
@@ -295,9 +302,11 @@
             <div class="bulk-assign-group">
               <input type="text" id="bulkAssignTopic" list="topicDatalist" placeholder="Chủ đề..." autocomplete="off" />
               <button type="button" class="btn btn-secondary btn-xs" id="btnBulkAssignTopic">Gán chủ đề</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btnBulkClearTopic" title="Gỡ chủ đề khỏi các từ đã chọn">✕ Bỏ chủ đề</button>
             </div>
             <div class="bulk-assign-group">
               <select id="bulkAssignVocabEinheit" aria-label="Chọn bài để gán">
+                <option value="">— Không chọn —</option>
                 <option value="Einheit 1">Einheit 1</option>
                 <option value="Einheit 2">Einheit 2</option>
                 <option value="Einheit 3">Einheit 3</option>
@@ -319,6 +328,7 @@
             </div>
             <div class="bulk-assign-group">
               <select id="bulkAssignVocabLevel" aria-label="Chọn cấp độ để gán">
+                <option value="">— Không chọn —</option>
                 <option value="A1" selected>A1</option>
                 <option value="A2">A2</option>
                 <option value="B1">B1</option>
@@ -336,6 +346,9 @@
         </div>
 
         <div id="vocabList" class="vocab-grid"></div>
+        <div id="vocabLoadMoreWrap" class="vocab-load-more-wrap hidden">
+          <button type="button" class="btn btn-secondary" id="btnVocabLoadMore">Xem thêm 20 từ</button>
+        </div>
       </div>
     </section>
 
@@ -409,6 +422,7 @@
             </select>
             <select id="reviewEinheitFilter" title="Lọc theo Einheit">
               <option value="">Mọi Einheit</option>
+              <option value="__EMPTY__">Chưa gán (Trống)</option>
               <option value="Einheit 1">Einheit 1</option>
               <option value="Einheit 2">Einheit 2</option>
               <option value="Einheit 3">Einheit 3</option>
@@ -439,6 +453,7 @@
             </select>
             <select id="reviewLevelFilter" title="Lọc theo Cấp độ">
               <option value="">Mọi cấp độ</option>
+              <option value="__EMPTY__">Chưa gán (Trống)</option>
               <option value="A1">A1</option>
               <option value="A2">A2</option>
               <option value="B1">B1</option>
@@ -1086,6 +1101,7 @@
           <div class="form-group">
             <label for="passageEinheit">Einheit</label>
             <select id="passageEinheit">
+              <option value="">— Không chọn —</option>
               <option value="Einheit 1">Einheit 1</option>
               <option value="Einheit 2">Einheit 2</option>
               <option value="Einheit 3">Einheit 3</option>
@@ -1107,6 +1123,7 @@
           <div class="form-group">
             <label for="passageLevel">Cấp độ</label>
             <select id="passageLevel">
+              <option value="">— Không chọn —</option>
               <option value="A1" selected>A1</option>
               <option value="A2">A2</option>
               <option value="B1">B1</option>

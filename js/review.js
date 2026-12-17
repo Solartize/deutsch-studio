@@ -94,10 +94,23 @@
     const level = $('reviewLevelFilter') ? $('reviewLevelFilter').value : '';
 
     return App.appData.vocab.filter((v) => {
-      if (einheit && v.einheit !== einheit) return false;
-      if (topic && v.topic !== topic) return false;
+      if (einheit === '__EMPTY__') {
+        if (v.einheit) return false;
+      } else if (einheit && v.einheit !== einheit) {
+        return false;
+      }
+      if (topic === '__EMPTY__') {
+        if (v.topic) return false;
+      } else if (topic && v.topic !== topic) {
+        return false;
+      }
       if (type && v.type !== type) return false;
-      if (level && App.normalizeLevel(v.level, 'A1') !== level) return false;
+      const vLevel = App.normalizeLevel(v.level, '');
+      if (level === '__EMPTY__') {
+        if (vLevel) return false;
+      } else if (level && vLevel !== level) {
+        return false;
+      }
       if (scope === 'due') return App.isVocabDue(v);
       if (scope === 'wrong') return v.wrongCount > 0;
       if (scope === 'hard') return v.hard;
@@ -206,13 +219,17 @@
     const srsBadgeText = v.status === 'mastered'
       ? 'Đã thuộc'
       : `SRS Chặng ${Number(v.srsLevel || 0)}/4`;
-    const level = App.normalizeLevel(v.level, 'A1');
+    const level = App.normalizeLevel(v.level, '');
+    const fcMetaParts = [];
+    if (level) fcMetaParts.push(`<span class="meta-tag ${App.getLevelColorClass(level)}">${App.escapeHtml(level)}</span>`);
+    if (v.einheit) fcMetaParts.push(App.escapeHtml(v.einheit));
+    if (v.topic) fcMetaParts.push(App.escapeHtml(v.topic));
 
     container.innerHTML = `
       <div class="flashcard-wrap">
         <div class="flashcard-counter">
           <span>Thẻ ${flashcardIndex + 1} / ${flashcardQueue.length} • <span class="meta-tag tag-srs">${srsBadgeText}</span></span>
-          <span><span class="meta-tag ${App.getLevelColorClass(level)}">${App.escapeHtml(level)}</span> • ${App.escapeHtml(v.einheit)} • ${App.escapeHtml(v.topic)}</span>
+          ${fcMetaParts.length ? `<span>${fcMetaParts.join(' • ')}</span>` : ''}
         </div>
         <div class="flashcard-scene" id="fcScene">
           <div class="flashcard-inner">
@@ -658,13 +675,14 @@
       ? (['der', 'die', 'das'].includes(item.article) ? 'Nhập mạo từ + từ tiếng Đức (VD: der Apfel)...' : 'Nhập từ tiếng Đức...')
       : 'Nhập nghĩa tiếng Việt...';
 
+    const writtenLevel = App.normalizeLevel(item.level, '');
     container.innerHTML = `
       <div class="written-card">
         <div class="written-meta-row">
           <span class="meta-tag ${App.getWordTypeClass(item.type)}">${App.escapeHtml(item.type)}</span>
-          <span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>
-          <span class="meta-tag ${App.getLevelColorClass(item.level)}">${App.escapeHtml(App.normalizeLevel(item.level, 'A1'))}</span>
-          <span class="meta-tag ${App.getTopicColorClass(item.topic)}">${App.escapeHtml(item.topic)}</span>
+          ${item.einheit ? `<span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>` : ''}
+          ${writtenLevel ? `<span class="meta-tag ${App.getLevelColorClass(writtenLevel)}">${App.escapeHtml(writtenLevel)}</span>` : ''}
+          ${item.topic ? `<span class="meta-tag ${App.getTopicColorClass(item.topic)}">${App.escapeHtml(item.topic)}</span>` : ''}
         </div>
         <div class="written-prompt">${App.escapeHtml(promptText)}</div>
         ${!isViDe ? `
@@ -878,12 +896,13 @@
     dictationState.lastCorrect = false;
     const fullDe = getFullGermanPhrase(item);
 
+    const dictLevel = App.normalizeLevel(item.level, '');
     container.innerHTML = `
       <div class="written-card">
         <div class="written-meta-row">
           <span class="meta-tag ${App.getWordTypeClass(item.type)}">${App.escapeHtml(item.type)}</span>
-          <span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>
-          <span class="meta-tag ${App.getLevelColorClass(item.level)}">${App.escapeHtml(App.normalizeLevel(item.level, 'A1'))}</span>
+          ${item.einheit ? `<span class="tag-einheit">${App.escapeHtml(item.einheit)}</span>` : ''}
+          ${dictLevel ? `<span class="meta-tag ${App.getLevelColorClass(dictLevel)}">${App.escapeHtml(dictLevel)}</span>` : ''}
           <span class="meta-tag">🎧 Nghe &amp; gõ tiếng Đức</span>
         </div>
 
