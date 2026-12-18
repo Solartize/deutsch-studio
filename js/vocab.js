@@ -124,7 +124,7 @@
     const loadMoreWrap = $('vocabLoadMoreWrap');
     const btnLoadMore = $('btnVocabLoadMore');
     if (!filtered.length) {
-      listEl.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Không có từ vựng nào khớp bộ lọc. Hãy thêm từ mới hoặc bấm <strong>Nạp gói mẫu A1</strong>!</div>`;
+      listEl.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Không có từ vựng nào khớp bộ lọc. Hãy thêm từ mới hoặc dùng <strong>Nhập hàng loạt</strong>!</div>`;
       if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
       return;
     }
@@ -283,25 +283,6 @@ Trả về JSON duy nhất với các khóa:
         <button type="button" class="icon-btn danger" data-del-topic="${idx}">Xóa</button>
       </div>
     `).join('');
-  };
-
-  App.loadSampleVocab = () => {
-    const existingKeys = new Set(App.appData.vocab.map((v) => v.word.toLowerCase()));
-    let added = 0;
-    window.DEUTSCH_DATA.SAMPLE_VOCAB.forEach((item) => {
-      if (!existingKeys.has(item.word.toLowerCase())) {
-        App.appData.vocab.push(App.createVocabEntry(item));
-        added++;
-      }
-    });
-    if (added > 0) {
-      App.saveData();
-      App.renderVocabTab();
-      App.renderReviewVocabStats();
-      App.toast(`Đã nạp thêm ${added} từ vựng mẫu Das Leben A1!`, 'success');
-    } else {
-      App.toast('Tất cả từ vựng mẫu đã có sẵn trong kho của bạn.', 'info');
-    }
   };
 
   // ==================== PIPE BULK PARSER ====================
@@ -502,7 +483,6 @@ Trả về JSON duy nhất với các khóa:
 
     $('btnCancelEditVocab').addEventListener('click', App.resetVocabForm);
     $('btnAiQuickFillVocab').addEventListener('click', App.aiQuickFillVocab);
-    $('btnLoadSampleVocab').addEventListener('click', App.loadSampleVocab);
 
     // Vocab Filters (reset pagination on any filter/search change)
     const resetPaginationAndRender = () => {

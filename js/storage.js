@@ -513,16 +513,16 @@
         };
       } else {
         App.appData.updatedAt = new Date(0).toISOString();
-        App.appData.vocab = window.DEUTSCH_DATA.SAMPLE_VOCAB.map(App.createVocabEntry);
-        App.appData.grammar = JSON.parse(JSON.stringify(window.DEUTSCH_DATA.SAMPLE_GRAMMAR));
+        App.appData.vocab = [];
+        App.appData.grammar = [];
         App.appData.stats = App.createDefaultStats();
         App.appData.aiErrorLogs = [];
         App.saveData(false, true);
       }
     } catch (e) {
       console.warn('Could not load appData:', e);
-      App.appData.vocab = window.DEUTSCH_DATA.SAMPLE_VOCAB.map(App.createVocabEntry);
-      App.appData.grammar = JSON.parse(JSON.stringify(window.DEUTSCH_DATA.SAMPLE_GRAMMAR));
+      App.appData.vocab = [];
+      App.appData.grammar = [];
     }
   };
 

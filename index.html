@@ -118,7 +118,6 @@
             <button type="button" class="btn btn-secondary btn-sm" id="btnOpenBulkModal">📋 Nhập hàng loạt</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnOpenPassageModal">📝 AI nhập từ đoạn văn</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnOpenTopicsModal">🏷️ Quản lý Chủ đề</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btnLoadSampleVocab">🇩🇪 Nạp gói mẫu A1</button>
           </div>
         </div>
 
@@ -630,7 +629,6 @@
           </div>
           <div class="quick-actions">
             <button type="button" class="btn btn-ai btn-sm" id="btnAiQuickFillGrammar">✨ AI điền nhanh</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btnLoadSampleGrammar">🇩🇪 Nạp cấu trúc mẫu A1</button>
           </div>
         </div>
 
@@ -690,7 +688,7 @@
       <div class="card">
         <div class="progress-block">
           <div class="progress-header">
-            <span id="grammarProgressText">Đã thuộc: 0 / 0 cấu trúc (0%)</span>
+            <span id="grammarProgressText">Đã học: 0 / 0 cấu trúc (0%)</span>
             <button type="button" class="btn btn-secondary btn-sm" id="btnToggleAllFormulas">🙈 Ẩn tất cả công thức</button>
           </div>
           <div class="progress-track">
@@ -721,8 +719,8 @@
           </select>
           <select id="filterGrammarStatus">
             <option value="">Tất cả trạng thái</option>
-            <option value="unmastered">Chưa thuộc</option>
-            <option value="mastered">Đã thuộc</option>
+            <option value="unmastered">Chưa học</option>
+            <option value="mastered">Đã học</option>
           </select>
           <button type="button" class="btn btn-secondary btn-sm btn-select-all" id="btnSelectAllGrammar">☑️ Chọn tất cả</button>
         </div>
@@ -754,7 +752,7 @@
             </div>
           </div>
           <div class="bulk-bar-actions">
-            <button type="button" class="btn btn-secondary btn-xs" id="btnBulkMasterGrammar">✅ Đánh dấu Đã thuộc</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btnBulkMasterGrammar">✅ Đánh dấu Đã học</button>
             <button type="button" class="btn btn-danger-ghost btn-xs" id="btnBulkDeleteGrammar">🗑️ Xóa đã chọn</button>
             <button type="button" class="btn btn-ghost btn-xs" id="btnBulkClearGrammar">Bỏ chọn</button>
           </div>
@@ -769,7 +767,14 @@
       <div class="card">
         <div class="grammar-review-selector">
           <label for="reviewGrammarSelect">Chọn cấu trúc ngữ pháp cần ôn:</label>
-          <select id="reviewGrammarSelect"></select>
+          <div class="grammar-review-controls">
+            <select id="filterReviewGrammarStatus" aria-label="Lọc trạng thái cấu trúc ngữ pháp">
+              <option value="">Tất cả trạng thái</option>
+              <option value="unmastered">Chưa học</option>
+              <option value="mastered">Đã học</option>
+            </select>
+            <select id="reviewGrammarSelect"></select>
+          </div>
         </div>
 
         <div id="grammarReviewEmpty" class="empty-state hidden">
@@ -779,12 +784,18 @@
         <div id="grammarReviewBody">
           <!-- Part 1: Recall Formula -->
           <div class="subcard">
-            <div class="subcard-header">
-              <div>
-                <span class="tag-einheit" id="rgEinheitBadge">Einheit 1</span>
+            <div class="subcard-header wrap-header">
+              <div class="subcard-title-group">
+                <div class="rg-step-meta">
+                  <span class="step-label">Phần 1 • Nhớ lại công thức</span>
+                  <span class="tag-einheit" id="rgEinheitBadge">Einheit 1</span>
+                  <span class="rg-status-badge" id="rgStatusBadge">○ Chưa học</span>
+                </div>
                 <h3 id="rgTitle">Tên cấu trúc</h3>
               </div>
-              <span class="step-label">Phần 1 • Nhớ lại công thức</span>
+              <div class="rg-header-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnToggleReviewGrammarMaster">✅ Đánh dấu đã học</button>
+              </div>
             </div>
             <p class="muted" id="rgExplanation"></p>
 

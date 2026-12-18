@@ -712,6 +712,7 @@
 
         <div class="written-actions" id="writtenActions">
           <button type="button" class="btn btn-primary" id="btnWrittenCheck">✅ Kiểm tra (Enter)</button>
+          <button type="button" class="btn btn-ghost" id="btnWrittenSkip">⏭️ Bỏ qua</button>
         </div>
         <div id="writtenFeedback" class="written-feedback hidden"></div>
         <div id="writtenPronounceResult" class="pronounce-result-wrap hidden"></div>
@@ -749,6 +750,7 @@
     });
 
     $('btnWrittenCheck').addEventListener('click', checkWrittenAnswer);
+    $('btnWrittenSkip').addEventListener('click', skipWrittenQuestion);
   }
 
   function checkWrittenAnswer() {
@@ -845,6 +847,11 @@
       });
     }
     $('btnWrittenNext').addEventListener('click', nextWrittenQuestion);
+  }
+
+  function skipWrittenQuestion() {
+    if (writtenState.checked) return;
+    nextWrittenQuestion();
   }
 
   function nextWrittenQuestion() {

@@ -40,7 +40,7 @@
     const mastered = App.appData.grammar.filter((g) => g.mastered).length;
     const pct = total ? Math.round((mastered / total) * 100) : 0;
 
-    $('grammarProgressText').textContent = `Đã thuộc: ${mastered} / ${total} cấu trúc (${pct}%)`;
+    $('grammarProgressText').textContent = `Đã học: ${mastered} / ${total} cấu trúc (${pct}%)`;
     $('grammarProgressFill').style.width = `${pct}%`;
 
     const q = $('grammarSearch').value.trim().toLowerCase();
@@ -88,7 +88,7 @@
               <button type="button" class="icon-btn" data-gaction="toggle-mask" data-id="${g.id}" title="Ẩn/Hiện công thức">
                 ${isMasked ? '👁️ Hiện' : '🙈 Ẩn'}
               </button>
-              <button type="button" class="icon-btn ${g.mastered ? 'active-success' : ''}" data-gaction="toggle-master" data-id="${g.id}" title="Đánh dấu đã thuộc">
+              <button type="button" class="icon-btn ${g.mastered ? 'active-success' : ''}" data-gaction="toggle-master" data-id="${g.id}" title="${g.mastered ? 'Đánh dấu chưa học' : 'Đánh dấu đã học'}">
                 ${g.mastered ? '✅' : '○'}
               </button>
               <button type="button" class="icon-btn" data-gaction="edit" data-id="${g.id}" title="Sửa">✏️</button>
@@ -202,28 +202,73 @@ Trả về JSON duy nhất:
     const $ = App.$;
     if (App.stopPronunciationRecording) App.stopPronunciationRecording();
     const sel = $('reviewGrammarSelect');
+    const filterEl = $('filterReviewGrammarStatus');
+    const emptyEl = $('grammarReviewEmpty');
+    const bodyEl = $('grammarReviewBody');
+    const fStatus = filterEl ? filterEl.value : '';
+
     if (!App.appData.grammar.length) {
-      sel.innerHTML = '';
-      $('grammarReviewEmpty').classList.remove('hidden');
-      $('grammarReviewBody').classList.add('hidden');
+      sel.innerHTML = `<option value="">— Chưa có cấu trúc —</option>`;
+      sel.disabled = true;
+      emptyEl.innerHTML = 'Chưa có cấu trúc ngữ pháp nào. Hãy thêm ở tab <strong>Kho Ngữ Pháp</strong> trước nhé!';
+      emptyEl.classList.remove('hidden');
+      bodyEl.classList.add('hidden');
+      App.renderAiErrorNotebook();
       return;
     }
 
-    $('grammarReviewEmpty').classList.add('hidden');
-    $('grammarReviewBody').classList.remove('hidden');
+    const filtered = App.appData.grammar.filter((g) => {
+      if (fStatus === 'mastered') return Boolean(g.mastered);
+      if (fStatus === 'unmastered') return !g.mastered;
+      return true;
+    });
 
-    sel.innerHTML = App.appData.grammar.map((g) => `<option value="${g.id}">${App.escapeHtml(g.einheit)} — ${App.escapeHtml(g.title)}</option>`).join('');
-    if (!App.appData.grammar.some((g) => g.id === selectedReviewGrammarId)) {
-      selectedReviewGrammarId = App.appData.grammar[0].id;
+    if (!filtered.length) {
+      sel.innerHTML = `<option value="">— Không có cấu trúc phù hợp —</option>`;
+      sel.disabled = true;
+      if (fStatus === 'unmastered') {
+        emptyEl.innerHTML = '🎉 Tuyệt vời! Không còn cấu trúc <strong>Chưa học</strong> nào. Hãy đổi bộ lọc sang <strong>Tất cả trạng thái</strong> hoặc <strong>Đã học</strong> để ôn lại.';
+      } else if (fStatus === 'mastered') {
+        emptyEl.innerHTML = 'Chưa có cấu trúc nào được đánh dấu <strong>Đã học</strong>. Hãy chọn <strong>Tất cả trạng thái</strong> hoặc <strong>Chưa học</strong> để bắt đầu ôn tập.';
+      } else {
+        emptyEl.innerHTML = 'Không có cấu trúc ngữ pháp phù hợp với bộ lọc hiện tại.';
+      }
+      emptyEl.classList.remove('hidden');
+      bodyEl.classList.add('hidden');
+      App.renderAiErrorNotebook();
+      return;
+    }
+
+    sel.disabled = false;
+    emptyEl.classList.add('hidden');
+    bodyEl.classList.remove('hidden');
+
+    sel.innerHTML = filtered.map((g) => {
+      const statusLabel = g.mastered ? '✅ Đã học' : '○ Chưa học';
+      return `<option value="${g.id}">${statusLabel} • ${App.escapeHtml(g.einheit)} — ${App.escapeHtml(g.title)}</option>`;
+    }).join('');
+    if (!filtered.some((g) => g.id === selectedReviewGrammarId)) {
+      selectedReviewGrammarId = filtered[0].id;
     }
     sel.value = selectedReviewGrammarId;
 
-    const g = App.appData.grammar.find((x) => x.id === selectedReviewGrammarId);
+    const g = filtered.find((x) => x.id === selectedReviewGrammarId);
     $('rgEinheitBadge').textContent = g.einheit;
     $('rgTitle').textContent = g.title;
     $('rgExplanation').textContent = g.explanation || 'Hãy tự nhớ lại công thức tổng quát của cấu trúc này.';
     $('rgFormulaInput').value = '';
     $('rgFormulaFeedback').classList.add('hidden');
+
+    const statusBadge = $('rgStatusBadge');
+    if (statusBadge) {
+      statusBadge.textContent = g.mastered ? '✅ Đã học' : '○ Chưa học';
+      statusBadge.classList.toggle('is-mastered', Boolean(g.mastered));
+    }
+    const toggleBtn = $('btnToggleReviewGrammarMaster');
+    if (toggleBtn) {
+      toggleBtn.textContent = g.mastered ? '↩️ Đánh dấu chưa học' : '✅ Đánh dấu đã học';
+      toggleBtn.classList.toggle('btn-mastered-active', Boolean(g.mastered));
+    }
 
     renderGrammarReviewExamples(g);
     renderTranslationSentences(g);
@@ -581,24 +626,6 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
     $('btnCancelEditGrammar').addEventListener('click', resetGrammarForm);
     $('btnAiQuickFillGrammar').addEventListener('click', aiQuickFillGrammar);
 
-    $('btnLoadSampleGrammar').addEventListener('click', () => {
-      const existingTitles = new Set(App.appData.grammar.map((g) => g.title.toLowerCase()));
-      let added = 0;
-      window.DEUTSCH_DATA.SAMPLE_GRAMMAR.forEach((sg) => {
-        if (!existingTitles.has(sg.title.toLowerCase())) {
-          App.appData.grammar.push(JSON.parse(JSON.stringify(sg)));
-          added++;
-        }
-      });
-      if (added) {
-        App.saveData();
-        App.renderGrammarTab();
-        App.toast(`Đã nạp thêm ${added} cấu trúc mẫu Das Leben A1!`, 'success');
-      } else {
-        App.toast('Các cấu trúc ngữ pháp mẫu đã có sẵn.', 'info');
-      }
-    });
-
     $('btnToggleAllFormulas').addEventListener('click', () => {
       hideAllFormulas = !hideAllFormulas;
       maskedGrammarIds.clear();
@@ -651,16 +678,18 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
 
     $('btnBulkMasterGrammar').addEventListener('click', () => {
       let updated = 0;
+      const nowIso = new Date().toISOString();
       App.appData.grammar.forEach((g) => {
         if (selectedGrammarIds.has(g.id)) {
           g.mastered = true;
+          g.updatedAt = nowIso;
           updated++;
         }
       });
       if (updated) {
         App.saveData();
         App.renderGrammarTab();
-        App.toast(`Đã đánh dấu Đã thuộc cho ${updated} cấu trúc!`, 'success');
+        App.toast(`Đã đánh dấu Đã học cho ${updated} cấu trúc!`, 'success');
       }
     });
 
@@ -709,6 +738,7 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         App.renderGrammarTab();
       } else if (action === 'toggle-master') {
         g.mastered = !g.mastered;
+        g.updatedAt = new Date().toISOString();
         App.saveData();
         App.renderGrammarTab();
       } else if (action === 'edit') {
@@ -722,12 +752,20 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
         }
       } else if (action === 'practice-5' || action === 'review-struct') {
         selectedReviewGrammarId = id;
+        const filterEl = $('filterReviewGrammarStatus');
+        if (filterEl && ((filterEl.value === 'mastered' && !g.mastered) || (filterEl.value === 'unmastered' && g.mastered))) {
+          filterEl.value = '';
+        }
         App.switchTab('review-grammar');
         if (action === 'practice-5') {
           $('translationSentencesList').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       } else if (action === 'practice-ai') {
         selectedReviewGrammarId = id;
+        const filterEl = $('filterReviewGrammarStatus');
+        if (filterEl && ((filterEl.value === 'mastered' && !g.mastered) || (filterEl.value === 'unmastered' && g.mastered))) {
+          filterEl.value = '';
+        }
         App.switchTab('review-grammar', true);
         App.renderGrammarReviewTab(true);
       }
@@ -738,6 +776,30 @@ Hãy chấm điểm và nhận xét bằng tiếng Việt, trả về JSON:
       selectedReviewGrammarId = e.target.value;
       App.renderGrammarReviewTab();
     });
+
+    const filterReviewGrammarStatus = $('filterReviewGrammarStatus');
+    if (filterReviewGrammarStatus) {
+      filterReviewGrammarStatus.addEventListener('change', () => {
+        App.renderGrammarReviewTab();
+      });
+    }
+
+    const btnToggleReviewGrammarMaster = $('btnToggleReviewGrammarMaster');
+    if (btnToggleReviewGrammarMaster) {
+      btnToggleReviewGrammarMaster.addEventListener('click', () => {
+        const g = App.appData.grammar.find((x) => x.id === selectedReviewGrammarId);
+        if (!g) return;
+        g.mastered = !g.mastered;
+        g.updatedAt = new Date().toISOString();
+        App.saveData();
+        App.renderGrammarTab();
+        App.renderGrammarReviewTab();
+        App.toast(
+          g.mastered ? 'Đã đánh dấu cấu trúc này là Đã học!' : 'Đã chuyển cấu trúc này về Chưa học.',
+          g.mastered ? 'success' : 'info'
+        );
+      });
+    }
 
     $('btnCheckFormulaRecall').addEventListener('click', () => {
       const g = App.appData.grammar.find((x) => x.id === selectedReviewGrammarId);
