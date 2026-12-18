@@ -55,6 +55,9 @@
         ? `deklination:possessiv:${tableState.deklinationCase}`
         : `deklination:${tableState.deklinationCase}`;
     }
+    if (tableState.category === 'pronomen') {
+      return 'pronomen:personal';
+    }
     return `konjugation:${tableState.verbSetId}`;
   }
 
@@ -79,7 +82,11 @@
           return `<td><span class="cell-given">${App.escapeHtml(val)}</span></td>`;
         }
         const cellId = `cell_${prefix}_${rIdx}_${cIdx}`;
-        tableState.currentCells.push({ id: cellId, answer: val });
+        tableState.currentCells.push({
+          id: cellId,
+          answer: val,
+          caseSensitive: Boolean(row.caseSensitive)
+        });
         return `<td><input type="text" class="cell-input" id="${cellId}" autocomplete="off" spellcheck="false" /></td>`;
       }).join('');
       return `<tr><th>${App.escapeHtml(row.label)}</th>${tds}</tr>`;
@@ -98,6 +105,9 @@
     tableState.blankRatio = ratio;
     const scoreKey = getCurrentTableScoreKey();
     const scoreBadge = formatLastScoreBadge(scoreKey);
+
+    const pronomenHint = $('pronomenCaseHint');
+    if (pronomenHint) pronomenHint.classList.toggle('hidden', tableState.category !== 'pronomen');
 
     let html = '';
 
@@ -119,6 +129,17 @@
         }
         html += buildDrillTableHtml(tbl.columns, tbl.rows.map((r) => ({ label: r.label, values: r.values })), `${tableState.deklinationMode}_${caseKey}`, ratio);
       });
+    } else if (tableState.category === 'pronomen') {
+      const tbl = window.DEUTSCH_DATA.PRONOMEN_TABLE;
+      if (tbl) {
+        html += `<div class="drill-title-row"><div class="drill-section-title">${App.escapeHtml(tbl.title)}</div>${scoreBadge}</div>`;
+        html += buildDrillTableHtml(
+          tbl.columns,
+          tbl.rows.map((r) => ({ label: r.label, values: r.values, caseSensitive: Boolean(r.caseSensitive) })),
+          'pronomen_personal',
+          ratio
+        );
+      }
     } else {
       App.populateVerbSetSelect();
       const filteredSets = App.getFilteredVerbSets();
@@ -182,9 +203,16 @@
       const oldCorr = inp.parentElement.querySelector('.cell-correction');
       if (oldCorr) oldCorr.remove();
 
-      const userVal = App.normalizeGermanAnswer(inp.value);
-      const expected = App.normalizeGermanAnswer(cell.answer);
-      const isOk = userVal === expected || (expected === 'x' && (userVal === '-' || userVal === 'x'));
+      let isOk = false;
+      if (cell.caseSensitive) {
+        const userExact = String(inp.value || '').trim().replace(/\s+/g, ' ');
+        const expectedExact = String(cell.answer || '').trim().replace(/\s+/g, ' ');
+        isOk = userExact === expectedExact;
+      } else {
+        const userVal = App.normalizeGermanAnswer(inp.value);
+        const expected = App.normalizeGermanAnswer(cell.answer);
+        isOk = userVal === expected || (expected === 'x' && (userVal === '-' || userVal === 'x'));
+      }
 
       inp.classList.remove('is-correct', 'is-wrong');
       if (isOk) {
@@ -283,6 +311,8 @@
       $('tableCategorySwitch').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
       $('deklinationControls').classList.toggle('hidden', tableState.category !== 'deklination');
       $('konjugationControls').classList.toggle('hidden', tableState.category !== 'konjugation');
+      const pronomenHint = $('pronomenCaseHint');
+      if (pronomenHint) pronomenHint.classList.toggle('hidden', tableState.category !== 'pronomen');
       App.renderTableExercise();
     });
 

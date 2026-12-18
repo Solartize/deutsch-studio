@@ -522,11 +522,12 @@
         <div class="card-header">
           <div>
             <h2>Luyện Điền Bảng (Excel-style Active Recall)</h2>
-            <p class="muted">Luyện phản xạ biến cách mạo từ (Possessiv/Negativartikel) và chia động từ Präsens, Perfekt, Präteritum chuẩn Das Leben A1-A2</p>
+            <p class="muted">Luyện phản xạ biến cách mạo từ (Possessiv/Negativartikel), chia động từ Präsens, Perfekt, Präteritum và đại từ nhân xưng / sở hữu chuẩn Das Leben A1-A2</p>
           </div>
           <div class="segmented" id="tableCategorySwitch">
             <button type="button" class="seg-btn active" data-cat="deklination">📐 Bảng Biến Cách (Deklination)</button>
             <button type="button" class="seg-btn" data-cat="konjugation">⚙️ Bảng Chia Động Từ (Konjugation)</button>
+            <button type="button" class="seg-btn" data-cat="pronomen">👤 Đại từ (Pronomen)</button>
           </div>
         </div>
 
@@ -599,6 +600,9 @@
 
         <p class="table-hint">
           💡 Mẹo: Dùng phím <kbd>Tab</kbd> hoặc <kbd>Enter</kbd> để nhảy nhanh sang ô trống tiếp theo. Với ô không tồn tại (như <code>ein</code> ở số nhiều), hãy điền <code>X</code>.
+        </p>
+        <p class="table-hint table-hint-note hidden" id="pronomenCaseHint">
+          ⚠️ Lưu ý: Hàng <strong>Ngài / Quý vị (lịch sự)</strong> kiểm tra phân biệt viết hoa chữ cái đầu (bắt buộc <code>Sie</code>, <code>Sie</code>, <code>Ihnen</code>, <code>Ihr</code>) để tránh nhầm với <code>sie / ihnen / ihr</code>.
         </p>
 
         <!-- Dynamic Table Area -->

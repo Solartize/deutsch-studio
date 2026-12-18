@@ -124,6 +124,27 @@ window.DEUTSCH_DATA = {
 
   PRONOUNS: ['ich', 'du', 'er/sie/es', 'wir', 'ihr', 'sie/Sie'],
 
+  PRONOMEN_TABLE: {
+    title: 'Đại từ nhân xưng & Sở hữu (Personalpronomen & Possessiv)',
+    columns: [
+      'Chủ ngữ (Nominativ)',
+      'Tân ngữ trực tiếp (Akkusativ)',
+      'Tân ngữ gián tiếp (Dativ)',
+      'Sở hữu (Possessiv)'
+    ],
+    rows: [
+      { label: 'Tôi', values: ['ich', 'mich', 'mir', 'mein'] },
+      { label: 'Bạn (thân)', values: ['du', 'dich', 'dir', 'dein'] },
+      { label: 'Anh ấy / Nó (đực)', values: ['er', 'ihn', 'ihm', 'sein'] },
+      { label: 'Nó (trung)', values: ['es', 'es', 'ihm', 'sein'] },
+      { label: 'Cô ấy / Nó (cái)', values: ['sie', 'sie', 'ihr', 'ihr'] },
+      { label: 'Chúng tôi', values: ['wir', 'uns', 'uns', 'unser'] },
+      { label: 'Các bạn', values: ['ihr', 'euch', 'euch', 'euer'] },
+      { label: 'Họ', values: ['sie', 'sie', 'ihnen', 'ihr'] },
+      { label: 'Ngài / Quý vị (lịch sự)', values: ['Sie', 'Sie', 'Ihnen', 'Ihr'], caseSensitive: true }
+    ]
+  },
+
   DEFAULT_VERB_SETS: [
     {
       id: 'set-1',

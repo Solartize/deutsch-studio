@@ -1332,6 +1332,14 @@ input:focus, select:focus, textarea:focus {
   color: var(--text);
 }
 
+.table-hint-note {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text-soft);
+}
+
 .table-responsive {
   overflow-x: auto;
   border-radius: var(--radius-sm);
